@@ -1,0 +1,103 @@
+/**
+ * Security Rules Verification Suite (Dirty Dozen Adversarial Payloads)
+ * Intended for execution against Firebase Emulator Suite (@firebase/rules-unit-testing).
+ */
+
+export const DIRTY_DOZEN_CASES = [
+  {
+    id: 1,
+    name: 'Unauthenticated Create on /refugos',
+    collection: 'refugos',
+    operation: 'create',
+    auth: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 2,
+    name: 'Unverified Email Admin Spoof on /refugos',
+    collection: 'refugos',
+    operation: 'create',
+    auth: { uid: 'spoof-uid', token: { email: 'heltoncorreios@gmail.com', email_verified: false } },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 3,
+    name: 'Identity Spoofing ownerId != auth.uid on /refugos',
+    collection: 'refugos',
+    operation: 'create',
+    auth: { uid: 'userA', token: { email: 'a@correios.com.br', email_verified: true } },
+    payload: { ownerId: 'userB' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 4,
+    name: 'Shadow Field Injection (ghost key) on /refugos',
+    collection: 'refugos',
+    operation: 'create',
+    auth: { uid: 'userA', token: { email: 'a@correios.com.br', email_verified: true } },
+    payload: { isApproved: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 5,
+    name: 'Path Variable ID Poisoning (>128 chars or invalid chars)',
+    collection: 'refugos',
+    docId: 'bad$id!' + 'x'.repeat(130),
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 6,
+    name: 'Self-Assigned Admin Role on /users/{uid}',
+    collection: 'users',
+    operation: 'create',
+    payload: { role: 'admin' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 7,
+    name: 'Privilege Escalation Update on /users/{uid}',
+    collection: 'users',
+    operation: 'update',
+    payload: { role: 'admin' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 8,
+    name: 'PII Cross-User Read on /users/{otherUid}',
+    collection: 'users',
+    operation: 'get',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 9,
+    name: 'Unscoped List Query on /refugos by non-admin',
+    collection: 'refugos',
+    operation: 'list',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 10,
+    name: 'Quantity Boundary Poisoning (quantidade <= 0 or > 10000)',
+    collection: 'refugos',
+    operation: 'create',
+    payload: { quantidade: -1 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 11,
+    name: 'Client-Forged Timestamp (createdAt != request.time)',
+    collection: 'refugos',
+    operation: 'create',
+    payload: { createdAt: '2020-01-01T00:00:00Z' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 12,
+    name: 'Terminal State Bypass on Closed /fechamentos_mensais',
+    collection: 'fechamentos_mensais',
+    operation: 'update',
+    existing: { status: 'Fechado' },
+    expected: 'PERMISSION_DENIED',
+  },
+] as const;

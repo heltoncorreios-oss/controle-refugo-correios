@@ -1,0 +1,271 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Primitive Helpers (Zero DB Reads)
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'heltoncorreios@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidMonthStr(val) {
+      return val is string && val.size() == 7 && val.matches('^\\d{4}-\\d{2}$');
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints
+    // =========================================================================
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'unidadeOperacional', 'role', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'matricula', 'unidadeOperacional', 'role', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('matricula' in data) || (data.matricula is string && data.matricula.size() <= 32))
+        && data.unidadeOperacional is string && data.unidadeOperacional.size() >= 2 && data.unidadeOperacional.size() <= 80
+        && data.role in ['operador', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLancamentoRefugo(data) {
+      return data.keys().hasAll([
+          'ownerId', 'registradoPorNome', 'motivoCodigo', 'motivoNome',
+          'dataRegistro', 'mesReferencia', 'quantidade', 'unidadeOperacional',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'registradoPorNome', 'motivoCodigo', 'motivoNome',
+          'dataRegistro', 'mesReferencia', 'quantidade', 'unidadeOperacional',
+          'observacao', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.registradoPorNome is string && data.registradoPorNome.size() >= 1 && data.registradoPorNome.size() <= 120
+        && data.motivoCodigo is string && data.motivoCodigo.size() >= 2 && data.motivoCodigo.size() <= 32
+        && data.motivoCodigo.matches('^[A-Z0-9_]+$')
+        && data.motivoNome is string && data.motivoNome.size() >= 2 && data.motivoNome.size() <= 100
+        && isValidDateStr(data.dataRegistro)
+        && isValidMonthStr(data.mesReferencia)
+        && data.quantidade is int && data.quantidade >= 1 && data.quantidade <= 100000
+        && data.unidadeOperacional is string && data.unidadeOperacional.size() >= 2 && data.unidadeOperacional.size() <= 80
+        && (!('observacao' in data) || (data.observacao is string && data.observacao.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMotivoCustom(data) {
+      return data.keys().hasAll([
+          'ownerId', 'codigo', 'nome', 'descricao', 'categoria', 'ativo', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'codigo', 'nome', 'descricao', 'categoria', 'ativo', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.codigo is string && data.codigo.size() >= 2 && data.codigo.size() <= 32
+        && data.codigo.matches('^[A-Z0-9_]+$')
+        && data.nome is string && data.nome.size() >= 3 && data.nome.size() <= 100
+        && data.descricao is string && data.descricao.size() <= 300
+        && data.categoria in ['Entrega', 'Enderecamento', 'Prazo', 'Integridade', 'Normativo', 'Outro']
+        && data.ativo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFechamentoMensal(data) {
+      return data.keys().hasAll([
+          'ownerId', 'mesReferencia', 'unidadeOperacional', 'totalObjetos',
+          'totalRegistros', 'responsavelNome', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'mesReferencia', 'unidadeOperacional', 'totalObjetos',
+          'totalRegistros', 'responsavelNome', 'status', 'observacao', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidMonthStr(data.mesReferencia)
+        && data.unidadeOperacional is string && data.unidadeOperacional.size() >= 2 && data.unidadeOperacional.size() <= 80
+        && data.totalObjetos is int && data.totalObjetos >= 0 && data.totalObjetos <= 1000000
+        && data.totalRegistros is int && data.totalRegistros >= 0 && data.totalRegistros <= 100000
+        && data.responsavelNome is string && data.responsavelNome.size() >= 1 && data.responsavelNome.size() <= 120
+        && data.status in ['Aberto', 'Fechado']
+        && (!('observacao' in data) || (data.observacao is string && data.observacao.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().role == 'operador' || isBootstrappedAdmin());
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isBootstrappedAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'matricula', 'unidadeOperacional', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isBootstrappedAdmin();
+    }
+
+    match /lancamentos_refugo/{lancamentoId} {
+      allow get: if isValidId(lancamentoId) && isSignedIn() && (
+        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
+      );
+      allow create: if isValidId(lancamentoId)
+        && isVerifiedUser()
+        && isValidLancamentoRefugo(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(lancamentoId)
+        && isVerifiedUser()
+        && isValidLancamentoRefugo(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isBootstrappedAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'motivoCodigo', 'motivoNome', 'dataRegistro', 'mesReferencia',
+              'quantidade', 'unidadeOperacional', 'observacao', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(lancamentoId) && isVerifiedUser() && (
+        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
+      );
+    }
+
+    match /motivos_refugo/{motivoId} {
+      allow get: if isValidId(motivoId) && isSignedIn() && (
+        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
+      );
+      allow create: if isValidId(motivoId)
+        && isVerifiedUser()
+        && isValidMotivoCustom(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(motivoId)
+        && isVerifiedUser()
+        && isValidMotivoCustom(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isBootstrappedAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'nome', 'descricao', 'categoria', 'ativo', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(motivoId) && isVerifiedUser() && (
+        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
+      );
+    }
+
+    match /fechamentos_mensais/{fechamentoId} {
+      allow get: if isValidId(fechamentoId) && isSignedIn() && (
+        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
+      );
+      allow create: if isValidId(fechamentoId)
+        && isVerifiedUser()
+        && isValidFechamentoMensal(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(fechamentoId)
+        && isVerifiedUser()
+        && isValidFechamentoMensal(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().mesReferencia == existing().mesReferencia
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isBootstrappedAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && existing().status != 'Fechado'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalObjetos', 'totalRegistros', 'unidadeOperacional',
+              'responsavelNome', 'status', 'observacao', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(fechamentoId) && isVerifiedUser() && (
+        isBootstrappedAdmin() || (existing().ownerId == request.auth.uid && existing().status != 'Fechado')
+      );
+    }
+  }
+}

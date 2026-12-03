@@ -1,0 +1,8 @@
+{
+  "name": "CONTROLE DE REFUGO – CORREIOS",
+  "description": "Sistema digital para gestão diária, acompanhamento de motivos e consolidação mensal de objetos destinados a refugo nos Correios.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

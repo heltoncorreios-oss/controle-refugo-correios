@@ -1,0 +1,171 @@
+import { Timestamp } from 'firebase/firestore';
+
+export const BOOTSTRAPPED_ADMIN_EMAIL = 'heltoncorreios@gmail.com';
+
+// Synchronized verbatim with firebase-blueprint.json and firestore.rules
+export const VALIDATION_LIMITS = {
+  ID_REGEX: /^[a-zA-Z0-9_-]+$/,
+  MOTIVO_CODIGO_REGEX: /^[A-Z0-9_]+$/,
+  DATE_REGEX: /^\d{4}-\d{2}-\d{2}$/,
+  MONTH_REGEX: /^\d{4}-\d{2}$/,
+  DISPLAY_NAME_MAX: 120,
+  MATRICULA_MAX: 32,
+  UNIDADE_MIN: 2,
+  UNIDADE_MAX: 80,
+  MOTIVO_CODIGO_MIN: 2,
+  MOTIVO_CODIGO_MAX: 32,
+  MOTIVO_NOME_MIN: 3,
+  MOTIVO_NOME_MAX: 100,
+  MOTIVO_DESC_MAX: 300,
+  OBSERVACAO_MAX: 500,
+  QUANTIDADE_MIN: 1,
+  QUANTIDADE_MAX: 100000,
+} as const;
+
+export const CATEGORIAS_MOTIVO = [
+  'Entrega',
+  'Enderecamento',
+  'Prazo',
+  'Integridade',
+  'Normativo',
+  'Outro',
+] as const;
+
+export type CategoriaMotivo = (typeof CATEGORIAS_MOTIVO)[number];
+
+export interface MotivoRefugo {
+  id: string;
+  codigo: string;
+  nome: string;
+  descricao: string;
+  categoria: CategoriaMotivo;
+  ativo: boolean;
+  isPadrao: boolean;
+  ownerId?: string;
+}
+
+export const MOTIVOS_PADRAO_CORREIOS: MotivoRefugo[] = [
+  {
+    id: 'STD_MUDOU_SE',
+    codigo: 'MUDOU_SE',
+    nome: 'Mudou-se',
+    descricao: 'Destinatário mudou-se do endereço indicado e não há devolução viável.',
+    categoria: 'Entrega',
+    ativo: true,
+    isPadrao: true,
+  },
+  {
+    id: 'STD_DESCONHECIDO',
+    codigo: 'DESCONHECIDO',
+    nome: 'Desconhecido',
+    descricao: 'Destinatário desconhecido no endereço informado.',
+    categoria: 'Entrega',
+    ativo: true,
+    isPadrao: true,
+  },
+  {
+    id: 'STD_RECUSADO',
+    codigo: 'RECUSADO',
+    nome: 'Recusado',
+    descricao: 'Objeto recusado pelo destinatário sem possibilidade de retorno ao remetente.',
+    categoria: 'Entrega',
+    ativo: true,
+    isPadrao: true,
+  },
+  {
+    id: 'STD_END_INSUF',
+    codigo: 'END_INSUF',
+    nome: 'Endereço Insuficiente',
+    descricao: 'Falta de número, logradouro incompleto ou ausência de complemento.',
+    categoria: 'Enderecamento',
+    ativo: true,
+    isPadrao: true,
+  },
+  {
+    id: 'STD_NAO_EXISTE',
+    codigo: 'NAO_EXISTE',
+    nome: 'Não Existe o Nº Indicado',
+    descricao: 'Numeração predial inexistente no logradouro informado.',
+    categoria: 'Enderecamento',
+    ativo: true,
+    isPadrao: true,
+  },
+  {
+    id: 'STD_NAO_PROC',
+    codigo: 'NAO_PROC',
+    nome: 'Não Procurado',
+    descricao: 'Prazo de guarda expirado em agência ou posta restante.',
+    categoria: 'Prazo',
+    ativo: true,
+    isPadrao: true,
+  },
+  {
+    id: 'STD_SEM_REM',
+    codigo: 'SEM_REM',
+    nome: 'Sem Remetente / Rem. Desconhecido',
+    descricao: 'Objeto sem identificação válida de remetente para devolução.',
+    categoria: 'Enderecamento',
+    ativo: true,
+    isPadrao: true,
+  },
+  {
+    id: 'STD_AVARIA',
+    codigo: 'AVARIA',
+    nome: 'Avaria / Deteriorado',
+    descricao: 'Embalagem danificada ou conteúdo deteriorado impossibilitando entrega.',
+    categoria: 'Integridade',
+    ativo: true,
+    isPadrao: true,
+  },
+  {
+    id: 'STD_OUTROS',
+    codigo: 'OUTROS',
+    nome: 'Outros Motivos',
+    descricao: 'Demais situações excepcionais justificadas em observação.',
+    categoria: 'Outro',
+    ativo: true,
+    isPadrao: true,
+  },
+];
+
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  email: string;
+  matricula?: string;
+  unidadeOperacional: string;
+  role: 'operador' | 'admin';
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface LancamentoRefugo {
+  id: string;
+  ownerId: string;
+  registradoPorNome: string;
+  motivoCodigo: string;
+  motivoNome: string;
+  dataRegistro: string; // YYYY-MM-DD
+  mesReferencia: string; // YYYY-MM
+  quantidade: number;
+  unidadeOperacional: string;
+  observacao?: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface FechamentoMensal {
+  id: string;
+  ownerId: string;
+  mesReferencia: string;
+  unidadeOperacional: string;
+  totalObjetos: number;
+  totalRegistros: number;
+  responsavelNome: string;
+  status: 'Aberto' | 'Fechado';
+  observacao?: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export type ActiveTab = 'dashboard' | 'diario' | 'mensal' | 'motivos';

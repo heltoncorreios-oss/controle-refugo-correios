@@ -1,0 +1,315 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil do operador ou administrador dos Correios autenticado no sistema.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do usuário no Firebase Authentication."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nome de exibição do operador."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "E-mail autenticado."
+        },
+        "matricula": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Matrícula opcional do empregado nos Correios."
+        },
+        "unidadeOperacional": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Unidade operacional padrão (ex: CDD Centro, CEE Sul, AC Matriz)."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["operador", "admin"],
+          "description": "Papel de acesso do usuário no sistema."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação do perfil (servidor)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização (servidor)."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "unidadeOperacional",
+        "role",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LancamentoRefugo": {
+      "title": "LancamentoRefugo",
+      "description": "Lançamento diário consolidado de quantidade de objetos por motivo de refugo.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do operador responsável pelo registro."
+        },
+        "registradoPorNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nome do operador que efetuou o lançamento."
+        },
+        "motivoCodigo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_]+$",
+          "description": "Código padronizado do motivo de refugo."
+        },
+        "motivoNome": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Descrição do motivo de refugo (ex: Mudou-se, Desconhecido)."
+        },
+        "dataRegistro": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Data do lançamento diário (YYYY-MM-DD)."
+        },
+        "mesReferencia": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^\\d{4}-\\d{2}$",
+          "description": "Mês de competência para consolidação automática (YYYY-MM)."
+        },
+        "quantidade": {
+          "type": "integer",
+          "description": "Quantidade diária de objetos para o motivo (1 a 100000)."
+        },
+        "unidadeOperacional": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Unidade operacional onde o refugo foi registrado."
+        },
+        "observacao": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Observações operacionais opcionais."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação (servidor)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de atualização (servidor)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "registradoPorNome",
+        "motivoCodigo",
+        "motivoNome",
+        "dataRegistro",
+        "mesReferencia",
+        "quantidade",
+        "unidadeOperacional",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MotivoCustom": {
+      "title": "MotivoCustom",
+      "description": "Motivo personalizado de refugo cadastrado pelo operador ou administrador.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do usuário proprietário do registro."
+        },
+        "codigo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_]+$",
+          "description": "Código identificador do motivo."
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100,
+          "description": "Título do motivo de refugo."
+        },
+        "descricao": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Critério operacional de enquadramento."
+        },
+        "categoria": {
+          "type": "string",
+          "enum": [
+            "Entrega",
+            "Enderecamento",
+            "Prazo",
+            "Integridade",
+            "Normativo",
+            "Outro"
+          ],
+          "description": "Categoria operacional do motivo."
+        },
+        "ativo": {
+          "type": "boolean",
+          "description": "Indica se o motivo está ativo para novos lançamentos."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação (servidor)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de atualização (servidor)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "codigo",
+        "nome",
+        "descricao",
+        "categoria",
+        "ativo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FechamentoMensal": {
+      "title": "FechamentoMensal",
+      "description": "Consolidação e fechamento mensal dos totais de refugo por unidade.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID do usuário responsável pelo fechamento."
+        },
+        "mesReferencia": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^\\d{4}-\\d{2}$",
+          "description": "Competência do fechamento (YYYY-MM)."
+        },
+        "unidadeOperacional": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Unidade operacional consolidada."
+        },
+        "totalObjetos": {
+          "type": "integer",
+          "description": "Somatório automático da quantidade de objetos no mês."
+        },
+        "totalRegistros": {
+          "type": "integer",
+          "description": "Quantidade de lançamentos diários no mês."
+        },
+        "responsavelNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nome do responsável pelo fechamento."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Aberto", "Fechado"],
+          "description": "Estado da competência mensal."
+        },
+        "observacao": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Notas de encerramento da planilha mensal."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação (servidor)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de atualização (servidor)."
+        }
+      },
+      "required": [
+        "ownerId",
+        "mesReferencia",
+        "unidadeOperacional",
+        "totalObjetos",
+        "totalRegistros",
+        "responsavelNome",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Perfis privados dos operadores e administradores do Controle de Refugo."
+    },
+    "/lancamentos_refugo/{lancamentoId}": {
+      "schema": {
+        "$ref": "#/entities/LancamentoRefugo"
+      },
+      "description": "Lançamentos diários de quantidades de objetos por motivo de refugo."
+    },
+    "/motivos_refugo/{motivoId}": {
+      "schema": {
+        "$ref": "#/entities/MotivoCustom"
+      },
+      "description": "Catálogo personalizado de motivos de refugo criados pelo operador."
+    },
+    "/fechamentos_mensais/{fechamentoId}": {
+      "schema": {
+        "$ref": "#/entities/FechamentoMensal"
+      },
+      "description": "Registros de consolidação e fechamento mensal."
+    }
+  }
+}
