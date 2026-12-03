@@ -20,7 +20,8 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   LancamentoRefugo,
   MotivoRefugo,
-  UserProfile,
+  OperadorConfig,
+  UnidadeCorreios,
   VALIDATION_LIMITS,
 } from '../types/refugo';
 import {
@@ -28,14 +29,17 @@ import {
   formatDateBR,
   formatMonthLabel,
   getTodayISO,
+  normalizeMcu,
+  toSafeIdSegment,
 } from '../utils/formatters';
 import { ConfirmModal } from './ConfirmModal';
 
 interface DailyLogViewProps {
   entries: LancamentoRefugo[];
   motivos: MotivoRefugo[];
+  unidades: UnidadeCorreios[];
   selectedMonth: string;
-  userProfile: UserProfile;
+  operadorConfig: OperadorConfig;
   loading: boolean;
   onEdit: (entry: LancamentoRefugo) => void;
   onToast: (message: string) => void;
@@ -44,34 +48,45 @@ interface DailyLogViewProps {
 export function DailyLogView({
   entries,
   motivos,
+  unidades,
   selectedMonth,
-  userProfile,
+  operadorConfig,
   loading,
   onEdit,
   onToast,
 }: DailyLogViewProps) {
   const activeMotivos = useMemo(() => motivos.filter((m) => m.ativo), [motivos]);
+  const activeUnidades = useMemo(
+    () =>
+      unidades
+        .filter((u) => u.ativa)
+        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+    [unidades]
+  );
 
-  // Daily batch entry sheet state
   const [entryDate, setEntryDate] = useState(() => {
     const today = getTodayISO();
     return today.startsWith(selectedMonth) ? today : `${selectedMonth}-01`;
   });
+  const [unidadeMcu, setUnidadeMcu] = useState(operadorConfig.unidadeMcu ?? '');
   const [unidadeOperacional, setUnidadeOperacional] = useState(
-    userProfile.unidadeOperacional || 'CDD Centro'
+    operadorConfig.unidadeOperacional || 'CDD Centro'
   );
   const [dailyQtyMap, setDailyQtyMap] = useState<Record<string, string>>({});
   const [savingBatch, setSavingBatch] = useState(false);
   const [batchError, setBatchError] = useState<string | null>(null);
 
-  // History filters
   const [search, setSearch] = useState('');
   const [filterDate, setFilterDate] = useState('');
   const [filterMotivo, setFilterMotivo] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<LancamentoRefugo | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Sync entryDate when selectedMonth changes externally
+  useEffect(() => {
+    setUnidadeMcu(operadorConfig.unidadeMcu ?? '');
+    setUnidadeOperacional(operadorConfig.unidadeOperacional || 'CDD Centro');
+  }, [operadorConfig.unidadeMcu, operadorConfig.unidadeOperacional]);
+
   useEffect(() => {
     if (!entryDate.startsWith(selectedMonth)) {
       const today = getTodayISO();
@@ -79,18 +94,23 @@ export function DailyLogView({
     }
   }, [selectedMonth, entryDate]);
 
-  // Existing entries for the currently selected entryDate (owned by current user)
   const existingForEntryDate = useMemo(() => {
     const map = new Map<string, LancamentoRefugo>();
+    const cleanMcu = unidadeMcu ? normalizeMcu(unidadeMcu) : '';
+    const unitKey = toSafeIdSegment(unidadeOperacional);
     for (const e of entries) {
-      if (e.ownerId === userProfile.uid && e.dataRegistro === entryDate) {
+      if (e.dataRegistro !== entryDate) continue;
+      const matchesUnit =
+        cleanMcu && e.unidadeMcu
+          ? e.unidadeMcu === cleanMcu
+          : toSafeIdSegment(e.unidadeOperacional) === unitKey;
+      if (matchesUnit) {
         map.set(e.motivoCodigo, e);
       }
     }
     return map;
-  }, [entries, userProfile.uid, entryDate]);
+  }, [entries, entryDate, unidadeMcu, unidadeOperacional]);
 
-  // Populate daily grid whenever entryDate or Firestore entries update
   useEffect(() => {
     const next: Record<string, string> = {};
     for (const m of activeMotivos) {
@@ -122,11 +142,33 @@ export function DailyLogView({
     });
   }
 
+  function handleSelectUnit(mcuCode: string) {
+    if (!mcuCode) {
+      setUnidadeMcu('');
+      return;
+    }
+    const found = unidades.find((u) => u.mcu === mcuCode);
+    if (found) {
+      setUnidadeMcu(found.mcu);
+      setUnidadeOperacional(found.nome);
+    }
+  }
+
   async function handleSaveDailyBatch() {
     setBatchError(null);
+    const cleanMcu = unidadeMcu ? normalizeMcu(unidadeMcu) : '';
     const cleanUnidade = unidadeOperacional.trim();
     if (!VALIDATION_LIMITS.DATE_REGEX.test(entryDate)) {
       setBatchError('Informe uma data válida.');
+      return;
+    }
+    if (
+      cleanMcu &&
+      (cleanMcu.length < VALIDATION_LIMITS.MCU_MIN ||
+        cleanMcu.length > VALIDATION_LIMITS.MCU_MAX ||
+        !VALIDATION_LIMITS.MCU_REGEX.test(cleanMcu))
+    ) {
+      setBatchError('Código MCU inválido.');
       return;
     }
     if (
@@ -137,7 +179,6 @@ export function DailyLogView({
       return;
     }
 
-    // Validate all quantities before starting batch
     for (const m of activeMotivos) {
       const raw = dailyQtyMap[m.codigo] || '0';
       const val = parseInt(raw, 10);
@@ -153,6 +194,11 @@ export function DailyLogView({
     try {
       const batch = writeBatch(db);
       const mesRef = entryDate.slice(0, 7);
+      const unitSeg = toSafeIdSegment(cleanMcu || cleanUnidade);
+      const responsavel = (operadorConfig.displayName || 'Operador Correios').slice(
+        0,
+        VALIDATION_LIMITS.DISPLAY_NAME_MAX
+      );
       let operationsCount = 0;
 
       for (const m of activeMotivos) {
@@ -162,33 +208,33 @@ export function DailyLogView({
         if (val > 0 && existing) {
           if (
             existing.quantidade !== val ||
+            (existing.unidadeMcu || '') !== cleanMcu ||
             existing.unidadeOperacional !== cleanUnidade ||
             existing.motivoNome !== m.nome
           ) {
             batch.update(doc(db, 'lancamentos_refugo', existing.id), {
+              registradoPorNome: responsavel,
               motivoCodigo: m.codigo,
               motivoNome: m.nome.slice(0, 100),
               dataRegistro: entryDate,
               mesReferencia: mesRef,
               quantidade: val,
+              unidadeMcu: cleanMcu,
               unidadeOperacional: cleanUnidade,
               updatedAt: serverTimestamp(),
             });
             operationsCount++;
           }
         } else if (val > 0 && !existing) {
-          const docId = `${userProfile.uid}_${entryDate}_${m.codigo}`;
+          const docId = `${unitSeg}_${entryDate}_${m.codigo}`;
           batch.set(doc(db, 'lancamentos_refugo', docId), {
-            ownerId: userProfile.uid,
-            registradoPorNome: userProfile.displayName.slice(
-              0,
-              VALIDATION_LIMITS.DISPLAY_NAME_MAX
-            ),
+            registradoPorNome: responsavel,
             motivoCodigo: m.codigo,
             motivoNome: m.nome.slice(0, 100),
             dataRegistro: entryDate,
             mesReferencia: mesRef,
             quantidade: val,
+            unidadeMcu: cleanMcu,
             unidadeOperacional: cleanUnidade,
             observacao: '',
             createdAt: serverTimestamp(),
@@ -223,7 +269,6 @@ export function DailyLogView({
     }
   }
 
-  // Monthly history table
   const monthEntries = useMemo(
     () => entries.filter((e) => e.mesReferencia === selectedMonth),
     [entries, selectedMonth]
@@ -239,6 +284,7 @@ export function DailyLogView({
           const hay = [
             item.motivoNome,
             item.motivoCodigo,
+            item.unidadeMcu ?? '',
             item.unidadeOperacional,
             item.observacao ?? '',
             item.registradoPorNome,
@@ -291,7 +337,6 @@ export function DailyLogView({
 
   return (
     <div className="space-y-6">
-      {/* Daily Batch Entry Sheet (Replaces Physical Daily Paper Sheet) */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden no-print">
         <div className="px-5 py-4 bg-[#003B6F] text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -323,7 +368,7 @@ export function DailyLogView({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-4 border-b border-slate-200">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pb-4 border-b border-slate-200">
             <div>
               <label
                 htmlFor="sheet-date"
@@ -340,7 +385,51 @@ export function DailyLogView({
               />
             </div>
 
-            <div className="sm:col-span-2">
+            {activeUnidades.length > 0 && (
+              <div>
+                <label
+                  htmlFor="sheet-unit-select"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Unidade Cadastrada (MCU)
+                </label>
+                <select
+                  id="sheet-unit-select"
+                  value={
+                    activeUnidades.some((u) => u.mcu === unidadeMcu) ? unidadeMcu : ''
+                  }
+                  onChange={(e) => handleSelectUnit(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
+                >
+                  <option value="">Informar manualmente</option>
+                  {activeUnidades.map((u) => (
+                    <option key={u.id} value={u.mcu}>
+                      {u.mcu} — {u.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label
+                htmlFor="sheet-mcu"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                Código MCU
+              </label>
+              <input
+                id="sheet-mcu"
+                type="text"
+                value={unidadeMcu}
+                onChange={(e) => setUnidadeMcu(normalizeMcu(e.target.value))}
+                maxLength={VALIDATION_LIMITS.MCU_MAX}
+                placeholder="Ex: 00123456"
+                className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
+              />
+            </div>
+
+            <div className={activeUnidades.length > 0 ? '' : 'sm:col-span-2'}>
               <label
                 htmlFor="sheet-unit"
                 className="block text-xs font-semibold text-slate-700 mb-1"
@@ -359,7 +448,6 @@ export function DailyLogView({
             </div>
           </div>
 
-          {/* Grid of Reasons */}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
             {activeMotivos.map((m) => {
               const rawVal = dailyQtyMap[m.codigo] ?? '0';
@@ -440,7 +528,6 @@ export function DailyLogView({
         </div>
       </div>
 
-      {/* History Toolbar */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-4 no-print">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div>
@@ -485,7 +572,7 @@ export function DailyLogView({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por motivo, unidade ou observação..."
+              placeholder="Buscar por motivo, MCU, unidade ou observação..."
               className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
             />
           </div>
@@ -526,7 +613,6 @@ export function DailyLogView({
         </div>
       </div>
 
-      {/* Print Header */}
       <div className="hidden print:block mb-4 border-b border-slate-300 pb-3">
         <h1 className="text-lg font-bold text-slate-900">
           CONTROLE DE REFUGO – CORREIOS | Lançamentos Diários ({formatMonthLabel(selectedMonth)})
@@ -536,7 +622,6 @@ export function DailyLogView({
         </p>
       </div>
 
-      {/* History Table */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         {loading ? (
           <div className="p-8 space-y-3">
@@ -586,7 +671,12 @@ export function DailyLogView({
                       </div>
                     </td>
                     <td className="py-2.5 px-4 text-xs text-slate-700 whitespace-nowrap">
-                      {item.unidadeOperacional}
+                      <div className="font-medium text-slate-800">{item.unidadeOperacional}</div>
+                      {item.unidadeMcu && (
+                        <div className="text-[11px] font-mono text-slate-400">
+                          MCU {item.unidadeMcu}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-4 text-xs text-slate-600 whitespace-nowrap">
                       {item.registradoPorNome}

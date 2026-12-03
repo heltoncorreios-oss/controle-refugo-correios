@@ -1,15 +1,18 @@
 import { Timestamp } from 'firebase/firestore';
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'heltoncorreios@gmail.com';
-
 // Synchronized verbatim with firebase-blueprint.json and firestore.rules
 export const VALIDATION_LIMITS = {
   ID_REGEX: /^[a-zA-Z0-9_-]+$/,
   MOTIVO_CODIGO_REGEX: /^[A-Z0-9_]+$/,
+  MCU_REGEX: /^[A-Z0-9-]+$/,
   DATE_REGEX: /^\d{4}-\d{2}-\d{2}$/,
   MONTH_REGEX: /^\d{4}-\d{2}$/,
   DISPLAY_NAME_MAX: 120,
   MATRICULA_MAX: 32,
+  MCU_MIN: 2,
+  MCU_MAX: 20,
+  GESTOR_NOME_MIN: 2,
+  GESTOR_NOME_MAX: 120,
   UNIDADE_MIN: 2,
   UNIDADE_MAX: 80,
   MOTIVO_CODIGO_MIN: 2,
@@ -21,6 +24,21 @@ export const VALIDATION_LIMITS = {
   QUANTIDADE_MIN: 1,
   QUANTIDADE_MAX: 100000,
 } as const;
+
+export const TIPOS_UNIDADE = ['CDD', 'CEE', 'AC', 'CTCE', 'AGF', 'Outro'] as const;
+
+export type TipoUnidade = (typeof TIPOS_UNIDADE)[number];
+
+export interface UnidadeCorreios {
+  id: string;
+  mcu: string;
+  nome: string;
+  tipoUnidade: TipoUnidade;
+  gestorNome: string;
+  ativa: boolean;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
 
 export const CATEGORIAS_MOTIVO = [
   'Entrega',
@@ -41,7 +59,6 @@ export interface MotivoRefugo {
   categoria: CategoriaMotivo;
   ativo: boolean;
   isPadrao: boolean;
-  ownerId?: string;
 }
 
 export const MOTIVOS_PADRAO_CORREIOS: MotivoRefugo[] = [
@@ -91,6 +108,15 @@ export const MOTIVOS_PADRAO_CORREIOS: MotivoRefugo[] = [
     isPadrao: true,
   },
   {
+    id: 'STD_FALECIDO',
+    codigo: 'FALECIDO',
+    nome: 'Falecido',
+    descricao: 'Destinatário falecido sem possibilidade de entrega ou devolução ao remetente.',
+    categoria: 'Entrega',
+    ativo: true,
+    isPadrao: true,
+  },
+  {
     id: 'STD_NAO_PROC',
     codigo: 'NAO_PROC',
     nome: 'Não Procurado',
@@ -126,28 +152,34 @@ export const MOTIVOS_PADRAO_CORREIOS: MotivoRefugo[] = [
     ativo: true,
     isPadrao: true,
   },
+  {
+    id: 'STD_REFUGO',
+    codigo: 'REFUGO',
+    nome: 'Refugo',
+    descricao: 'Registro específico do campo Refugo ao final da planilha diária.',
+    categoria: 'Normativo',
+    ativo: true,
+    isPadrao: true,
+  },
 ];
 
-export interface UserProfile {
-  uid: string;
+export interface OperadorConfig {
   displayName: string;
-  email: string;
   matricula?: string;
+  unidadeMcu?: string;
   unidadeOperacional: string;
-  role: 'operador' | 'admin';
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
+  isGestor: boolean;
 }
 
 export interface LancamentoRefugo {
   id: string;
-  ownerId: string;
   registradoPorNome: string;
   motivoCodigo: string;
   motivoNome: string;
   dataRegistro: string; // YYYY-MM-DD
   mesReferencia: string; // YYYY-MM
   quantidade: number;
+  unidadeMcu?: string;
   unidadeOperacional: string;
   observacao?: string;
   createdAt?: Timestamp;
@@ -156,8 +188,8 @@ export interface LancamentoRefugo {
 
 export interface FechamentoMensal {
   id: string;
-  ownerId: string;
   mesReferencia: string;
+  unidadeMcu?: string;
   unidadeOperacional: string;
   totalObjetos: number;
   totalRegistros: number;
@@ -168,4 +200,4 @@ export interface FechamentoMensal {
   updatedAt?: Timestamp;
 }
 
-export type ActiveTab = 'dashboard' | 'diario' | 'mensal' | 'motivos';
+export type ActiveTab = 'dashboard' | 'diario' | 'mensal' | 'unidades' | 'motivos';

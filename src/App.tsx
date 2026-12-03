@@ -1,15 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signOut, User } from 'firebase/auth';
-import {
-  collection,
-  doc,
-  getDoc,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  where,
-} from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
 import {
   BarChart3,
   Building2,
@@ -18,53 +8,89 @@ import {
   ClipboardList,
   FolderKanban,
   LayoutDashboard,
-  LogOut,
   Menu,
   Plus,
+  ShieldCheck,
   X,
 } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   ActiveTab,
-  BOOTSTRAPPED_ADMIN_EMAIL,
   CategoriaMotivo,
   FechamentoMensal,
   LancamentoRefugo,
   MOTIVOS_PADRAO_CORREIOS,
   MotivoRefugo,
-  UserProfile,
+  OperadorConfig,
+  TipoUnidade,
+  UnidadeCorreios,
 } from './types/refugo';
-import { formatMonthLabel, getCurrentMonthISO } from './utils/formatters';
+import {
+  formatMonthLabel,
+  getCurrentMonthISO,
+  normalizeMcu,
+  toSafeIdSegment,
+} from './utils/formatters';
 import { CorreiosLogo } from './components/CorreiosLogo';
 import { DailyLogView } from './components/DailyLogView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { LoginView } from './components/LoginView';
 import { MonthlyTotalsView } from './components/MonthlyTotalsView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProfileModal } from './components/ProfileModal';
-import { PWAInstallButton } from './components/PWAInstallButton';
 import { ReasonsCatalogView } from './components/ReasonsCatalogView';
 import { RefugoModal } from './components/RefugoModal';
+import { UnitsManagementView } from './components/UnitsManagementView';
+
+const STORAGE_KEY_OPERADOR = 'correios_refugo_operador_v1';
+
+const DEFAULT_OPERADOR: OperadorConfig = {
+  displayName: 'Operador Correios',
+  matricula: '',
+  unidadeMcu: '',
+  unidadeOperacional: 'CDD Centro',
+  isGestor: false,
+};
+
+function loadOperadorConfig(): OperadorConfig {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_OPERADOR);
+    if (!raw) return DEFAULT_OPERADOR;
+    const parsed = JSON.parse(raw) as Partial<OperadorConfig>;
+    return {
+      displayName: parsed.displayName?.trim() || DEFAULT_OPERADOR.displayName,
+      matricula: parsed.matricula?.trim() || '',
+      unidadeMcu: parsed.unidadeMcu ? normalizeMcu(parsed.unidadeMcu) : '',
+      unidadeOperacional:
+        parsed.unidadeOperacional?.trim() || DEFAULT_OPERADOR.unidadeOperacional,
+      isGestor: Boolean(parsed.isGestor),
+    };
+  } catch {
+    return DEFAULT_OPERADOR;
+  }
+}
 
 const NAV_ITEMS: { id: ActiveTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard },
   { id: 'diario', label: 'Lançamento Diário', icon: ClipboardList },
   { id: 'mensal', label: 'Totais Mensais', icon: BarChart3 },
+  { id: 'unidades', label: 'Unidades (MCU)', icon: Building2 },
   { id: 'motivos', label: 'Motivos de Refugo', icon: FolderKanban },
 ];
 
 function MainWorkspace() {
-  const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [operadorConfig, setOperadorConfig] = useState<OperadorConfig>(() =>
+    loadOperadorConfig()
+  );
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('diario');
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthISO());
+  const [gestorScope, setGestorScope] = useState<string>('ALL');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [entries, setEntries] = useState<LancamentoRefugo[]>([]);
   const [customMotivos, setCustomMotivos] = useState<MotivoRefugo[]>([]);
+  const [unidades, setUnidades] = useState<UnidadeCorreios[]>([]);
   const [fechamentos, setFechamentos] = useState<FechamentoMensal[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
 
@@ -79,84 +105,55 @@ function MainWorkspace() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // 1. Auth Listener & Profile Bootstrap
+  function handleSaveOperadorConfig(next: OperadorConfig) {
+    setOperadorConfig(next);
+    if (next.isGestor && !operadorConfig.isGestor) {
+      setGestorScope('ALL');
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY_OPERADOR, JSON.stringify(next));
+    } catch {
+      // ignore storage quota issues
+    }
+  }
+
+  function handleToggleGestor(enabled: boolean) {
+    const next: OperadorConfig = {
+      ...operadorConfig,
+      isGestor: enabled,
+    };
+    handleSaveOperadorConfig(next);
+    if (enabled) {
+      setGestorScope('ALL');
+      setToast('Modo Gestor ativado: visão consolidada de todas as unidades (MCU).');
+    } else {
+      setToast(
+        operadorConfig.unidadeMcu
+          ? `Modo Operador ativo para MCU ${operadorConfig.unidadeMcu}.`
+          : `Modo Operador ativo para ${operadorConfig.unidadeOperacional}.`
+      );
+    }
+  }
+
+  function handleSelectUnit(unit: UnidadeCorreios) {
+    const next: OperadorConfig = {
+      ...operadorConfig,
+      unidadeMcu: unit.mcu,
+      unidadeOperacional: unit.nome,
+    };
+    handleSaveOperadorConfig(next);
+    if (operadorConfig.isGestor) {
+      setGestorScope(unit.mcu);
+    }
+    setToast(`Unidade ativa definida: MCU ${unit.mcu} — ${unit.nome}.`);
+  }
+
+  // Real-time Firestore Listeners (Direct access without auth gate)
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
-      if (!user) {
-        setUserProfile(null);
-        setEntries([]);
-        setCustomMotivos([]);
-        setFechamentos([]);
-        setAuthReady(true);
-        setDataLoading(false);
-        return;
-      }
-
-      const isAdmin =
-        user.emailVerified && user.email === BOOTSTRAPPED_ADMIN_EMAIL;
-      const profileRef = doc(db, 'users', user.uid);
-
-      try {
-        const snap = await getDoc(profileRef);
-        if (snap.exists()) {
-          const data = snap.data() as UserProfile;
-          setUserProfile(data);
-        } else {
-          const newProfile: UserProfile = {
-            uid: user.uid,
-            displayName: user.displayName || user.email?.split('@')[0] || 'Operador Correios',
-            email: user.email || '',
-            matricula: '',
-            unidadeOperacional: 'CDD Centro',
-            role: isAdmin ? 'admin' : 'operador',
-          };
-          await setDoc(profileRef, {
-            ...newProfile,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          setUserProfile(newProfile);
-        }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
-      } finally {
-        setAuthReady(true);
-      }
-    });
-
-    return () => unsub();
-  }, []);
-
-  // 2. Real-time Firestore Listeners
-  useEffect(() => {
-    if (!authReady || !firebaseUser || !userProfile) return;
-
     setDataLoading(true);
-    const isAdminUser =
-      firebaseUser.emailVerified &&
-      firebaseUser.email === BOOTSTRAPPED_ADMIN_EMAIL;
-
-    const unsubProfile = onSnapshot(
-      doc(db, 'users', firebaseUser.uid),
-      (snap) => {
-        if (snap.exists()) {
-          setUserProfile(snap.data() as UserProfile);
-        }
-      },
-      (err) =>
-        handleFirestoreError(err, OperationType.GET, `users/${firebaseUser.uid}`)
-    );
-
-    const lancamentosQuery = isAdminUser
-      ? collection(db, 'lancamentos_refugo')
-      : query(
-          collection(db, 'lancamentos_refugo'),
-          where('ownerId', '==', firebaseUser.uid)
-        );
 
     const unsubLancamentos = onSnapshot(
-      lancamentosQuery,
+      collection(db, 'lancamentos_refugo'),
       (snapshot) => {
         const list: LancamentoRefugo[] = snapshot.docs.map((d) => ({
           id: d.id,
@@ -168,15 +165,8 @@ function MainWorkspace() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'lancamentos_refugo')
     );
 
-    const motivosQuery = isAdminUser
-      ? collection(db, 'motivos_refugo')
-      : query(
-          collection(db, 'motivos_refugo'),
-          where('ownerId', '==', firebaseUser.uid)
-        );
-
     const unsubMotivos = onSnapshot(
-      motivosQuery,
+      collection(db, 'motivos_refugo'),
       (snapshot) => {
         const list: MotivoRefugo[] = snapshot.docs.map((d) => {
           const data = d.data();
@@ -188,7 +178,6 @@ function MainWorkspace() {
             categoria: (data.categoria as CategoriaMotivo) || 'Outro',
             ativo: Boolean(data.ativo),
             isPadrao: false,
-            ownerId: String(data.ownerId || ''),
           };
         });
         setCustomMotivos(list);
@@ -196,15 +185,29 @@ function MainWorkspace() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'motivos_refugo')
     );
 
-    const fechamentosQuery = isAdminUser
-      ? collection(db, 'fechamentos_mensais')
-      : query(
-          collection(db, 'fechamentos_mensais'),
-          where('ownerId', '==', firebaseUser.uid)
-        );
+    const unsubUnidades = onSnapshot(
+      collection(db, 'unidades'),
+      (snapshot) => {
+        const list: UnidadeCorreios[] = snapshot.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            mcu: String(data.mcu || d.id),
+            nome: String(data.nome || ''),
+            tipoUnidade: (data.tipoUnidade as TipoUnidade) || 'CDD',
+            gestorNome: String(data.gestorNome || ''),
+            ativa: Boolean(data.ativa),
+            createdAt: data.createdAt,
+            updatedAt: data.updatedAt,
+          };
+        });
+        setUnidades(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'unidades')
+    );
 
     const unsubFechamentos = onSnapshot(
-      fechamentosQuery,
+      collection(db, 'fechamentos_mensais'),
       (snapshot) => {
         const list: FechamentoMensal[] = snapshot.docs.map((d) => ({
           id: d.id,
@@ -216,17 +219,83 @@ function MainWorkspace() {
     );
 
     return () => {
-      unsubProfile();
       unsubLancamentos();
       unsubMotivos();
+      unsubUnidades();
       unsubFechamentos();
     };
-  }, [authReady, firebaseUser, userProfile?.uid]);
+  }, []);
 
   const allMotivos = useMemo(
     () => [...MOTIVOS_PADRAO_CORREIOS, ...customMotivos],
     [customMotivos]
   );
+
+  const isGestorView = operadorConfig.isGestor && gestorScope === 'ALL';
+
+  const { scopedEntries, scopedFechamentos, scopeLabel, activeOperadorForViews } =
+    useMemo(() => {
+      if (operadorConfig.isGestor) {
+        if (gestorScope === 'ALL') {
+          return {
+            scopedEntries: entries,
+            scopedFechamentos: fechamentos,
+            scopeLabel: 'Todas as Unidades (Modo Gestor)',
+            activeOperadorForViews: operadorConfig,
+          };
+        }
+        const targetUnit = unidades.find((u) => u.mcu === gestorScope);
+        const targetNameSeg = targetUnit ? toSafeIdSegment(targetUnit.nome) : '';
+        return {
+          scopedEntries: entries.filter((e) => {
+            if (e.unidadeMcu) return e.unidadeMcu === gestorScope;
+            return targetNameSeg
+              ? toSafeIdSegment(e.unidadeOperacional) === targetNameSeg
+              : false;
+          }),
+          scopedFechamentos: fechamentos.filter((f) => {
+            if (f.unidadeMcu) return f.unidadeMcu === gestorScope;
+            return targetNameSeg
+              ? toSafeIdSegment(f.unidadeOperacional) === targetNameSeg
+              : false;
+          }),
+          scopeLabel: targetUnit
+            ? `MCU ${targetUnit.mcu} — ${targetUnit.nome}`
+            : `MCU ${gestorScope}`,
+          activeOperadorForViews: targetUnit
+            ? {
+                ...operadorConfig,
+                unidadeMcu: targetUnit.mcu,
+                unidadeOperacional: targetUnit.nome,
+              }
+            : operadorConfig,
+        };
+      }
+
+      if (operadorConfig.unidadeMcu) {
+        const myMcu = operadorConfig.unidadeMcu;
+        const myNameSeg = toSafeIdSegment(operadorConfig.unidadeOperacional);
+        return {
+          scopedEntries: entries.filter((e) => {
+            if (e.unidadeMcu) return e.unidadeMcu === myMcu;
+            return toSafeIdSegment(e.unidadeOperacional) === myNameSeg;
+          }),
+          scopedFechamentos: fechamentos.filter((f) => {
+            if (f.unidadeMcu) return f.unidadeMcu === myMcu;
+            return toSafeIdSegment(f.unidadeOperacional) === myNameSeg;
+          }),
+          scopeLabel: `MCU ${myMcu} — ${operadorConfig.unidadeOperacional}`,
+          activeOperadorForViews: operadorConfig,
+        };
+      }
+
+      return {
+        scopedEntries: entries,
+        scopedFechamentos: fechamentos,
+        scopeLabel: operadorConfig.unidadeOperacional,
+        activeOperadorForViews: operadorConfig,
+      };
+    }, [operadorConfig, gestorScope, entries, fechamentos, unidades]);
 
   function handleOpenNew() {
     setEditingEntry(null);
@@ -238,33 +307,11 @@ function MainWorkspace() {
     setRefugoModalOpen(true);
   }
 
-  async function handleSignOut() {
-    await signOut(auth);
-  }
-
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center">
-        <div className="text-center space-y-3">
-          <CorreiosLogo className="w-11 h-11 mx-auto animate-pulse" />
-          <p className="text-sm font-medium text-slate-600">
-            Carregando Controle de Refugo...
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!firebaseUser || !userProfile) {
-    return <LoginView />;
-  }
-
   const activeNavLabel =
     NAV_ITEMS.find((item) => item.id === activeTab)?.label ?? 'Lançamento Diário';
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] flex">
-      {/* Mobile Backdrop */}
       {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-30 bg-slate-900/50 lg:hidden"
@@ -279,7 +326,6 @@ function MainWorkspace() {
         }`}
       >
         <div>
-          {/* Brand Lockup */}
           <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between">
             <div className="flex items-center gap-3 min-w-0">
               <CorreiosLogo className="w-9 h-9 shrink-0" />
@@ -302,7 +348,6 @@ function MainWorkspace() {
             </button>
           </div>
 
-          {/* Primary Navigation */}
           <nav className="p-3 space-y-1" aria-label="Menu principal">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -329,9 +374,24 @@ function MainWorkspace() {
           </nav>
         </div>
 
-        {/* Operator & Unit Footer */}
         <div className="p-4 border-t border-white/10 space-y-2.5">
-          <PWAInstallButton variant="sidebar" />
+          <button
+            type="button"
+            onClick={() => handleToggleGestor(!operadorConfig.isGestor)}
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+              operadorConfig.isGestor
+                ? 'bg-[#FFD400] text-[#00274D]'
+                : 'bg-white/10 text-sky-100 hover:bg-white/15'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2 truncate">
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>{operadorConfig.isGestor ? 'Modo Gestor Ativo' : 'Opção de Gestor'}</span>
+            </span>
+            <span className="text-[10px] uppercase tracking-wider opacity-80">
+              {operadorConfig.isGestor ? 'ON' : 'OFF'}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -339,32 +399,25 @@ function MainWorkspace() {
             className="w-full text-left p-2.5 rounded-md bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
           >
             <p className="text-xs font-bold text-white truncate">
-              {userProfile.displayName}
+              {operadorConfig.displayName}
             </p>
             <div className="flex items-center gap-1.5 text-[11px] text-sky-200 mt-0.5 truncate">
               <Building2 className="w-3 h-3 text-[#FFD400] shrink-0" />
-              <span className="truncate">{userProfile.unidadeOperacional}</span>
+              <span className="truncate">
+                {operadorConfig.unidadeMcu
+                  ? `MCU ${operadorConfig.unidadeMcu} · ${operadorConfig.unidadeOperacional}`
+                  : operadorConfig.unidadeOperacional}
+              </span>
             </div>
             <p className="text-[10px] text-sky-300 mt-1">
-              Editar unidade e matrícula
+              Editar operador, MCU e perfil
             </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-sky-100 hover:text-white hover:bg-white/10 rounded-md transition-colors cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sair do Sistema</span>
           </button>
         </div>
       </aside>
 
-      {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar */}
-        <header className="bg-white border-b border-slate-200 px-4 lg:px-8 py-3.5 flex items-center justify-between gap-4 sticky top-0 z-20">
+        <header className="bg-white border-b border-slate-200 px-4 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -385,12 +438,34 @@ function MainWorkspace() {
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 hidden sm:block truncate">
-                Gestão e acompanhamento de objetos destinados a refugo.
+                {scopeLabel}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {operadorConfig.isGestor && (
+              <div className="flex items-center gap-1.5 bg-sky-50 border border-[#00416B]/30 rounded-md px-2.5 py-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#00416B] shrink-0" />
+                <label htmlFor="gestor-scope-select" className="sr-only">
+                  Filtro de Unidade (Modo Gestor)
+                </label>
+                <select
+                  id="gestor-scope-select"
+                  value={gestorScope}
+                  onChange={(e) => setGestorScope(e.target.value)}
+                  className="text-xs font-semibold text-[#003B6F] bg-transparent focus:outline-none cursor-pointer max-w-[190px]"
+                >
+                  <option value="ALL">Todas as Unidades (Gestor)</option>
+                  {unidades.map((u) => (
+                    <option key={u.id} value={u.mcu}>
+                      MCU {u.mcu} — {u.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="flex items-center gap-2 bg-slate-50 border border-slate-300 rounded-md px-2.5 py-1.5">
               <CalendarDays className="w-3.5 h-3.5 text-[#00416B] shrink-0" />
               <label htmlFor="month-selector" className="sr-only">
@@ -419,7 +494,6 @@ function MainWorkspace() {
           </div>
         </header>
 
-        {/* Viewport */}
         <main className="flex-1 p-4 lg:p-8 max-w-[1440px] w-full mx-auto">
           {toast && (
             <div
@@ -443,9 +517,12 @@ function MainWorkspace() {
 
           {activeTab === 'dashboard' && (
             <DashboardView
-              entries={entries}
+              entries={scopedEntries}
+              unidades={unidades}
               selectedMonth={selectedMonth}
               loading={dataLoading}
+              isGestorView={isGestorView}
+              scopeLabel={scopeLabel}
               onOpenNewModal={handleOpenNew}
               onNavigateTab={setActiveTab}
             />
@@ -453,10 +530,11 @@ function MainWorkspace() {
 
           {activeTab === 'diario' && (
             <DailyLogView
-              entries={entries}
+              entries={scopedEntries}
               motivos={allMotivos}
+              unidades={unidades}
               selectedMonth={selectedMonth}
-              userProfile={userProfile}
+              operadorConfig={activeOperadorForViews}
               loading={dataLoading}
               onEdit={handleEditEntry}
               onToast={setToast}
@@ -465,11 +543,26 @@ function MainWorkspace() {
 
           {activeTab === 'mensal' && (
             <MonthlyTotalsView
-              entries={entries}
+              entries={scopedEntries}
               motivos={allMotivos}
-              fechamentos={fechamentos}
+              unidades={unidades}
+              fechamentos={scopedFechamentos}
               selectedMonth={selectedMonth}
-              userProfile={userProfile}
+              operadorConfig={activeOperadorForViews}
+              isGestorView={isGestorView}
+              scopeLabel={scopeLabel}
+              onToast={setToast}
+            />
+          )}
+
+          {activeTab === 'unidades' && (
+            <UnitsManagementView
+              unidades={unidades}
+              entries={entries}
+              selectedMonth={selectedMonth}
+              operadorConfig={operadorConfig}
+              onSelectUnit={handleSelectUnit}
+              onToggleGestor={handleToggleGestor}
               onToast={setToast}
             />
           )}
@@ -477,31 +570,29 @@ function MainWorkspace() {
           {activeTab === 'motivos' && (
             <ReasonsCatalogView
               motivos={allMotivos}
-              entries={entries}
+              entries={scopedEntries}
               selectedMonth={selectedMonth}
-              userProfile={userProfile}
               onToast={setToast}
             />
           )}
         </main>
 
-        {/* Quiet Institutional Footer */}
         <footer className="px-4 lg:px-8 py-4 border-t border-slate-200 bg-white text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 no-print">
           <span>
             CONTROLE DE REFUGO – CORREIOS · Competência ativa:{' '}
             <strong className="text-slate-700">{formatMonthLabel(selectedMonth)}</strong>
           </span>
-          <span>Unidade: {userProfile.unidadeOperacional}</span>
+          <span>{scopeLabel}</span>
         </footer>
       </div>
 
-      {/* Modals */}
       <RefugoModal
         open={refugoModalOpen}
         editingEntry={editingEntry}
         entries={entries}
         motivos={allMotivos}
-        userProfile={userProfile}
+        unidades={unidades}
+        operadorConfig={activeOperadorForViews}
         defaultMonth={selectedMonth}
         onClose={() => {
           setRefugoModalOpen(false);
@@ -512,7 +603,9 @@ function MainWorkspace() {
 
       <ProfileModal
         open={profileModalOpen}
-        userProfile={userProfile}
+        operadorConfig={operadorConfig}
+        unidades={unidades}
+        onSave={handleSaveOperadorConfig}
         onClose={() => setProfileModalOpen(false)}
         onSuccess={(msg) => setToast(msg)}
       />

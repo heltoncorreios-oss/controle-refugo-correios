@@ -14,7 +14,6 @@ import {
   CategoriaMotivo,
   LancamentoRefugo,
   MotivoRefugo,
-  UserProfile,
   VALIDATION_LIMITS,
 } from '../types/refugo';
 import { formatMonthLabel } from '../utils/formatters';
@@ -24,7 +23,6 @@ interface ReasonsCatalogViewProps {
   motivos: MotivoRefugo[];
   entries: LancamentoRefugo[];
   selectedMonth: string;
-  userProfile: UserProfile;
   onToast: (message: string) => void;
 }
 
@@ -32,7 +30,6 @@ export function ReasonsCatalogView({
   motivos,
   entries,
   selectedMonth,
-  userProfile,
   onToast,
 }: ReasonsCatalogViewProps) {
   const [showAddForm, setShowAddForm] = useState(false);
@@ -95,7 +92,6 @@ export function ReasonsCatalogView({
     setSaving(true);
     try {
       await addDoc(collection(db, 'motivos_refugo'), {
-        ownerId: userProfile.uid,
         codigo: cleanCodigo,
         nome: cleanNome,
         descricao: cleanDesc || 'Motivo operacional personalizado.',

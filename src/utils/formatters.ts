@@ -62,6 +62,27 @@ export function getLastNMonths(baseMonthISO: string, n: number): string[] {
   return result;
 }
 
+export function normalizeMcu(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 20);
+}
+
+export function toSafeIdSegment(value: string): string {
+  const cleaned = value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+  return cleaned || 'UNIDADE';
+}
+
 function downloadCSV(csvContent: string, filename: string): void {
   const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -88,6 +109,7 @@ export function exportLancamentosToCSV(
     'Código Motivo',
     'Motivo de Refugo',
     'Quantidade',
+    'MCU',
     'Unidade Operacional',
     'Responsável',
     'Observação',
@@ -100,6 +122,7 @@ export function exportLancamentosToCSV(
       e.motivoCodigo,
       e.motivoNome,
       e.quantidade,
+      e.unidadeMcu || '',
       e.unidadeOperacional,
       e.registradoPorNome,
       e.observacao || '',
@@ -137,6 +160,53 @@ export function exportTotaisPorMotivoCSV(
   );
 
   const totalLine = ['TOTAL', 'Total Geral do Mês', '-', totalGeral, '100.0%']
+    .map(escapeCsv)
+    .join(';');
+
+  downloadCSV(
+    [headers.map(escapeCsv).join(';'), ...dataLines, totalLine].join('\r\n'),
+    filename
+  );
+}
+
+export function exportTotaisPorUnidadeCSV(
+  rows: {
+    mcu: string;
+    unidade: string;
+    tipo: string;
+    gestor: string;
+    diasComRegistro: number;
+    total: number;
+    percentual: string;
+  }[],
+  totalGeral: number,
+  filename: string
+): void {
+  const headers = [
+    'MCU',
+    'Unidade Operacional',
+    'Tipo',
+    'Gestor Responsável',
+    'Dias com Ocorrência',
+    'Total de Objetos no Mês',
+    'Participação (%)',
+  ];
+
+  const dataLines = rows.map((r) =>
+    [
+      r.mcu || '-',
+      r.unidade,
+      r.tipo,
+      r.gestor || '-',
+      r.diasComRegistro,
+      r.total,
+      `${r.percentual}%`,
+    ]
+      .map(escapeCsv)
+      .join(';')
+  );
+
+  const totalLine = ['TOTAL', 'Consolidado Geral', '-', '-', '-', totalGeral, '100.0%']
     .map(escapeCsv)
     .join(';');
 

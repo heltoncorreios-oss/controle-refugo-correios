@@ -17,25 +17,37 @@ import {
   Plus,
   TrendingUp,
 } from 'lucide-react';
-import { ActiveTab, LancamentoRefugo } from '../types/refugo';
+import {
+  ActiveTab,
+  LancamentoRefugo,
+  UnidadeCorreios,
+} from '../types/refugo';
 import {
   formatDateBR,
   formatMonthLabel,
   getTodayISO,
+  normalizeMcu,
+  toSafeIdSegment,
 } from '../utils/formatters';
 
 interface DashboardViewProps {
   entries: LancamentoRefugo[];
+  unidades: UnidadeCorreios[];
   selectedMonth: string;
   loading: boolean;
+  isGestorView: boolean;
+  scopeLabel: string;
   onOpenNewModal: () => void;
   onNavigateTab: (tab: ActiveTab) => void;
 }
 
 export function DashboardView({
   entries,
+  unidades,
   selectedMonth,
   loading,
+  isGestorView,
+  scopeLabel,
   onOpenNewModal,
   onNavigateTab,
 }: DashboardViewProps) {
@@ -121,6 +133,44 @@ export function DashboardView({
     }));
   }, [monthEntries, selectedMonth]);
 
+  const unitSummary = useMemo(() => {
+    if (!isGestorView) return [];
+    const map = new Map<
+      string,
+      { mcu: string; nome: string; gestor: string; total: number }
+    >();
+    for (const u of unidades) {
+      map.set(`MCU:${u.mcu}`, {
+        mcu: u.mcu,
+        nome: u.nome,
+        gestor: u.gestorNome,
+        total: 0,
+      });
+    }
+    for (const e of monthEntries) {
+      const mcuClean = e.unidadeMcu ? normalizeMcu(e.unidadeMcu) : '';
+      let key: string;
+      if (mcuClean && map.has(`MCU:${mcuClean}`)) {
+        key = `MCU:${mcuClean}`;
+      } else {
+        const seg = toSafeIdSegment(e.unidadeOperacional);
+        const byName = unidades.find((u) => toSafeIdSegment(u.nome) === seg);
+        key = byName && !mcuClean ? `MCU:${byName.mcu}` : mcuClean ? `MCU:${mcuClean}` : `NAME:${seg}`;
+      }
+      const row = map.get(key) ?? {
+        mcu: mcuClean,
+        nome: e.unidadeOperacional,
+        gestor: '—',
+        total: 0,
+      };
+      row.total += e.quantidade;
+      map.set(key, row);
+    }
+    return Array.from(map.values())
+      .filter((r) => r.total > 0 || r.mcu !== '')
+      .sort((a, b) => b.total - a.total);
+  }, [isGestorView, unidades, monthEntries]);
+
   if (loading) {
     return (
       <div className="space-y-6">
@@ -142,6 +192,23 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
+      <div className="bg-white border border-slate-200 rounded-lg px-5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div className="text-xs text-slate-600">
+          Escopo em exibição:{' '}
+          <strong className="text-slate-900">{scopeLabel}</strong>
+        </div>
+        {isGestorView && (
+          <button
+            type="button"
+            onClick={() => onNavigateTab('unidades')}
+            className="text-xs font-semibold text-[#00416B] hover:text-[#00274D] inline-flex items-center gap-1 cursor-pointer self-start sm:self-auto"
+          >
+            <span>Gerenciar unidades (MCU)</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-lg p-5">
@@ -422,6 +489,57 @@ export function DashboardView({
               </table>
             </div>
           </div>
+
+          {isGestorView && unitSummary.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Consolidado por Unidade (MCU) — Visão Gestor
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Comparativo do volume mensal entre as unidades cadastradas
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('unidades')}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#00416B] hover:text-[#00274D] cursor-pointer whitespace-nowrap"
+                >
+                  <span>Cadastro MCU</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                      <th className="py-2.5 px-4">MCU</th>
+                      <th className="py-2.5 px-4">Unidade</th>
+                      <th className="py-2.5 px-4">Gestor Responsável</th>
+                      <th className="py-2.5 px-4 text-right">Total no Mês</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {unitSummary.map((u, i) => (
+                      <tr key={`${u.mcu || u.nome}-${i}`} className="hover:bg-slate-50/80">
+                        <td className="py-2.5 px-4 font-mono font-bold text-[#00416B] whitespace-nowrap">
+                          {u.mcu || '—'}
+                        </td>
+                        <td className="py-2.5 px-4 font-semibold text-slate-900">
+                          {u.nome}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-600">{u.gestor}</td>
+                        <td className="py-2.5 px-4 text-right font-mono font-bold tabular-nums text-[#00416B]">
+                          {u.total.toLocaleString('pt-BR')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

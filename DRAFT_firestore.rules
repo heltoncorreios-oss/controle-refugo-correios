@@ -19,22 +19,6 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
-    }
-
-    function isBootstrappedAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'heltoncorreios@gmail.com';
-    }
-
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -47,38 +31,40 @@ service cloud.firestore {
       return val is string && val.size() == 7 && val.matches('^\\d{4}-\\d{2}$');
     }
 
+    function isValidMcu(val) {
+      return val is string && val.size() >= 2 && val.size() <= 20 && val.matches('^[A-Z0-9\\-]+$');
+    }
+
     // =========================================================================
-    // Entity Validation Blueprints
+    // Entity Validation Blueprints (Schema, Types, Bounds, Server Timestamps)
     // =========================================================================
-    function isValidUserProfile(data) {
+    function isValidUnidadeCorreios(data) {
       return data.keys().hasAll([
-          'uid', 'displayName', 'email', 'unidadeOperacional', 'role', 'createdAt', 'updatedAt'
+          'mcu', 'nome', 'tipoUnidade', 'gestorNome', 'ativa', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'displayName', 'email', 'matricula', 'unidadeOperacional', 'role', 'createdAt', 'updatedAt'
+          'mcu', 'nome', 'tipoUnidade', 'gestorNome', 'ativa', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.uid)
-        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
-        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
-        && (!('matricula' in data) || (data.matricula is string && data.matricula.size() <= 32))
-        && data.unidadeOperacional is string && data.unidadeOperacional.size() >= 2 && data.unidadeOperacional.size() <= 80
-        && data.role in ['operador', 'admin']
+        && isValidMcu(data.mcu)
+        && data.nome is string && data.nome.size() >= 2 && data.nome.size() <= 80
+        && data.tipoUnidade in ['CDD', 'CEE', 'AC', 'CTCE', 'AGF', 'Outro']
+        && data.gestorNome is string && data.gestorNome.size() >= 2 && data.gestorNome.size() <= 120
+        && data.ativa is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidLancamentoRefugo(data) {
       return data.keys().hasAll([
-          'ownerId', 'registradoPorNome', 'motivoCodigo', 'motivoNome',
+          'registradoPorNome', 'motivoCodigo', 'motivoNome',
           'dataRegistro', 'mesReferencia', 'quantidade', 'unidadeOperacional',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'registradoPorNome', 'motivoCodigo', 'motivoNome',
-          'dataRegistro', 'mesReferencia', 'quantidade', 'unidadeOperacional',
+          'registradoPorNome', 'motivoCodigo', 'motivoNome',
+          'dataRegistro', 'mesReferencia', 'quantidade', 'unidadeMcu', 'unidadeOperacional',
           'observacao', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.ownerId)
         && data.registradoPorNome is string && data.registradoPorNome.size() >= 1 && data.registradoPorNome.size() <= 120
         && data.motivoCodigo is string && data.motivoCodigo.size() >= 2 && data.motivoCodigo.size() <= 32
         && data.motivoCodigo.matches('^[A-Z0-9_]+$')
@@ -86,6 +72,7 @@ service cloud.firestore {
         && isValidDateStr(data.dataRegistro)
         && isValidMonthStr(data.mesReferencia)
         && data.quantidade is int && data.quantidade >= 1 && data.quantidade <= 100000
+        && (!('unidadeMcu' in data) || (data.unidadeMcu is string && data.unidadeMcu.size() <= 20 && data.unidadeMcu.matches('^[A-Z0-9\\-]*$')))
         && data.unidadeOperacional is string && data.unidadeOperacional.size() >= 2 && data.unidadeOperacional.size() <= 80
         && (!('observacao' in data) || (data.observacao is string && data.observacao.size() <= 500))
         && data.createdAt is timestamp
@@ -94,12 +81,11 @@ service cloud.firestore {
 
     function isValidMotivoCustom(data) {
       return data.keys().hasAll([
-          'ownerId', 'codigo', 'nome', 'descricao', 'categoria', 'ativo', 'createdAt', 'updatedAt'
+          'codigo', 'nome', 'descricao', 'categoria', 'ativo', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'codigo', 'nome', 'descricao', 'categoria', 'ativo', 'createdAt', 'updatedAt'
+          'codigo', 'nome', 'descricao', 'categoria', 'ativo', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.ownerId)
         && data.codigo is string && data.codigo.size() >= 2 && data.codigo.size() <= 32
         && data.codigo.matches('^[A-Z0-9_]+$')
         && data.nome is string && data.nome.size() >= 3 && data.nome.size() <= 100
@@ -112,15 +98,15 @@ service cloud.firestore {
 
     function isValidFechamentoMensal(data) {
       return data.keys().hasAll([
-          'ownerId', 'mesReferencia', 'unidadeOperacional', 'totalObjetos',
+          'mesReferencia', 'unidadeOperacional', 'totalObjetos',
           'totalRegistros', 'responsavelNome', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'mesReferencia', 'unidadeOperacional', 'totalObjetos',
+          'mesReferencia', 'unidadeMcu', 'unidadeOperacional', 'totalObjetos',
           'totalRegistros', 'responsavelNome', 'status', 'observacao', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.ownerId)
         && isValidMonthStr(data.mesReferencia)
+        && (!('unidadeMcu' in data) || (data.unidadeMcu is string && data.unidadeMcu.size() <= 20 && data.unidadeMcu.matches('^[A-Z0-9\\-]*$')))
         && data.unidadeOperacional is string && data.unidadeOperacional.size() >= 2 && data.unidadeOperacional.size() <= 80
         && data.totalObjetos is int && data.totalObjetos >= 0 && data.totalObjetos <= 1000000
         && data.totalRegistros is int && data.totalRegistros >= 0 && data.totalRegistros <= 100000
@@ -135,137 +121,76 @@ service cloud.firestore {
     // Collection Rules
     // =========================================================================
 
-    match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
-      allow list: if isBootstrappedAdmin();
-      allow create: if isValidId(userId)
-        && isVerifiedUser()
-        && isOwner(userId)
-        && isValidUserProfile(incoming())
-        && incoming().uid == request.auth.uid
+    match /unidades/{unidadeId} {
+      allow get: if isValidId(unidadeId);
+      allow list: if true;
+      allow create: if isValidId(unidadeId)
+        && isValidUnidadeCorreios(incoming())
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (incoming().role == 'operador' || isBootstrappedAdmin());
-      allow update: if isValidId(userId)
-        && isVerifiedUser()
-        && isValidUserProfile(incoming())
-        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(unidadeId)
+        && isValidUnidadeCorreios(incoming())
+        && incoming().mcu == existing().mcu
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          isBootstrappedAdmin() ||
-          (
-            isOwner(userId)
-            && incoming().role == existing().role
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'matricula', 'unidadeOperacional', 'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isValidId(userId) && isBootstrappedAdmin();
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nome', 'tipoUnidade', 'gestorNome', 'ativa', 'updatedAt'
+        ]);
+      allow delete: if isValidId(unidadeId);
     }
 
     match /lancamentos_refugo/{lancamentoId} {
-      allow get: if isValidId(lancamentoId) && isSignedIn() && (
-        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
-      );
-      allow list: if isSignedIn() && (
-        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
-      );
+      allow get: if isValidId(lancamentoId);
+      allow list: if true;
       allow create: if isValidId(lancamentoId)
-        && isVerifiedUser()
         && isValidLancamentoRefugo(incoming())
-        && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(lancamentoId)
-        && isVerifiedUser()
         && isValidLancamentoRefugo(incoming())
-        && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          isBootstrappedAdmin() ||
-          (
-            existing().ownerId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'motivoCodigo', 'motivoNome', 'dataRegistro', 'mesReferencia',
-              'quantidade', 'unidadeOperacional', 'observacao', 'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isValidId(lancamentoId) && isVerifiedUser() && (
-        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
-      );
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'registradoPorNome', 'motivoCodigo', 'motivoNome', 'dataRegistro',
+          'mesReferencia', 'quantidade', 'unidadeMcu', 'unidadeOperacional', 'observacao', 'updatedAt'
+        ]);
+      allow delete: if isValidId(lancamentoId);
     }
 
     match /motivos_refugo/{motivoId} {
-      allow get: if isValidId(motivoId) && isSignedIn() && (
-        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
-      );
-      allow list: if isSignedIn() && (
-        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
-      );
+      allow get: if isValidId(motivoId);
+      allow list: if true;
       allow create: if isValidId(motivoId)
-        && isVerifiedUser()
         && isValidMotivoCustom(incoming())
-        && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(motivoId)
-        && isVerifiedUser()
         && isValidMotivoCustom(incoming())
-        && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          isBootstrappedAdmin() ||
-          (
-            existing().ownerId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'nome', 'descricao', 'categoria', 'ativo', 'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isValidId(motivoId) && isVerifiedUser() && (
-        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
-      );
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nome', 'descricao', 'categoria', 'ativo', 'updatedAt'
+        ]);
+      allow delete: if isValidId(motivoId);
     }
 
     match /fechamentos_mensais/{fechamentoId} {
-      allow get: if isValidId(fechamentoId) && isSignedIn() && (
-        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
-      );
-      allow list: if isSignedIn() && (
-        isBootstrappedAdmin() || existing().ownerId == request.auth.uid
-      );
+      allow get: if isValidId(fechamentoId);
+      allow list: if true;
       allow create: if isValidId(fechamentoId)
-        && isVerifiedUser()
         && isValidFechamentoMensal(incoming())
-        && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(fechamentoId)
-        && isVerifiedUser()
         && isValidFechamentoMensal(incoming())
-        && incoming().ownerId == existing().ownerId
         && incoming().mesReferencia == existing().mesReferencia
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          isBootstrappedAdmin() ||
-          (
-            existing().ownerId == request.auth.uid
-            && existing().status != 'Fechado'
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'totalObjetos', 'totalRegistros', 'unidadeOperacional',
-              'responsavelNome', 'status', 'observacao', 'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isValidId(fechamentoId) && isVerifiedUser() && (
-        isBootstrappedAdmin() || (existing().ownerId == request.auth.uid && existing().status != 'Fechado')
-      );
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalObjetos', 'totalRegistros', 'unidadeMcu', 'unidadeOperacional',
+          'responsavelNome', 'status', 'observacao', 'updatedAt'
+        ]);
+      allow delete: if isValidId(fechamentoId);
     }
   }
 }

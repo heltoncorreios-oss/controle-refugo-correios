@@ -5,17 +5,24 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   LancamentoRefugo,
   MotivoRefugo,
-  UserProfile,
+  OperadorConfig,
+  UnidadeCorreios,
   VALIDATION_LIMITS,
 } from '../types/refugo';
-import { formatDateBR, getTodayISO } from '../utils/formatters';
+import {
+  formatDateBR,
+  getTodayISO,
+  normalizeMcu,
+  toSafeIdSegment,
+} from '../utils/formatters';
 
 interface RefugoModalProps {
   open: boolean;
   editingEntry: LancamentoRefugo | null;
   entries: LancamentoRefugo[];
   motivos: MotivoRefugo[];
-  userProfile: UserProfile;
+  unidades: UnidadeCorreios[];
+  operadorConfig: OperadorConfig;
   defaultMonth: string;
   onClose: () => void;
   onSuccess: (message: string) => void;
@@ -26,20 +33,29 @@ export function RefugoModal({
   editingEntry,
   entries,
   motivos,
-  userProfile,
+  unidades,
+  operadorConfig,
   defaultMonth,
   onClose,
   onSuccess,
 }: RefugoModalProps) {
   const activeMotivos = motivos.filter((m) => m.ativo);
   const fallbackMotivo = activeMotivos[0] ?? motivos[0];
+  const activeUnidades = useMemo(
+    () =>
+      unidades
+        .filter((u) => u.ativa)
+        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+    [unidades]
+  );
 
   const [motivoCodigo, setMotivoCodigo] = useState(fallbackMotivo?.codigo ?? 'MUDOU_SE');
   const [dataRegistro, setDataRegistro] = useState(getTodayISO());
   const [quantidade, setQuantidade] = useState('1');
   const [modoConflito, setModoConflito] = useState<'somar' | 'substituir'>('somar');
+  const [unidadeMcu, setUnidadeMcu] = useState(operadorConfig.unidadeMcu ?? '');
   const [unidadeOperacional, setUnidadeOperacional] = useState(
-    userProfile.unidadeOperacional || 'CDD Centro'
+    operadorConfig.unidadeOperacional || 'CDD Centro'
   );
   const [observacao, setObservacao] = useState('');
   const [saving, setSaving] = useState(false);
@@ -53,6 +69,7 @@ export function RefugoModal({
       setMotivoCodigo(editingEntry.motivoCodigo);
       setDataRegistro(editingEntry.dataRegistro);
       setQuantidade(String(editingEntry.quantidade));
+      setUnidadeMcu(editingEntry.unidadeMcu ?? '');
       setUnidadeOperacional(editingEntry.unidadeOperacional);
       setObservacao(editingEntry.observacao ?? '');
     } else {
@@ -61,29 +78,55 @@ export function RefugoModal({
       setMotivoCodigo(fallbackMotivo?.codigo ?? 'MUDOU_SE');
       setDataRegistro(initialDate);
       setQuantidade('1');
-      setUnidadeOperacional(userProfile.unidadeOperacional || 'CDD Centro');
+      setUnidadeMcu(operadorConfig.unidadeMcu ?? '');
+      setUnidadeOperacional(operadorConfig.unidadeOperacional || 'CDD Centro');
       setObservacao('');
     }
-  }, [open, editingEntry, userProfile.unidadeOperacional, defaultMonth, fallbackMotivo?.codigo]);
+  }, [
+    open,
+    editingEntry,
+    operadorConfig.unidadeMcu,
+    operadorConfig.unidadeOperacional,
+    defaultMonth,
+    fallbackMotivo?.codigo,
+  ]);
 
   const existingSameDayReason = useMemo(() => {
     if (editingEntry) return null;
+    const cleanMcu = unidadeMcu ? normalizeMcu(unidadeMcu) : '';
+    const unitKey = toSafeIdSegment(unidadeOperacional);
     return (
-      entries.find(
-        (e) =>
-          e.ownerId === userProfile.uid &&
-          e.dataRegistro === dataRegistro &&
-          e.motivoCodigo === motivoCodigo
-      ) ?? null
+      entries.find((e) => {
+        if (e.dataRegistro !== dataRegistro || e.motivoCodigo !== motivoCodigo) {
+          return false;
+        }
+        if (cleanMcu && e.unidadeMcu) {
+          return e.unidadeMcu === cleanMcu;
+        }
+        return toSafeIdSegment(e.unidadeOperacional) === unitKey;
+      }) ?? null
     );
-  }, [editingEntry, entries, userProfile.uid, dataRegistro, motivoCodigo]);
+  }, [editingEntry, entries, dataRegistro, motivoCodigo, unidadeMcu, unidadeOperacional]);
 
   if (!open) return null;
+
+  function handleSelectRegisteredUnit(mcuCode: string) {
+    if (!mcuCode) {
+      setUnidadeMcu('');
+      return;
+    }
+    const found = unidades.find((u) => u.mcu === mcuCode);
+    if (found) {
+      setUnidadeMcu(found.mcu);
+      setUnidadeOperacional(found.nome);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
 
+    const cleanMcu = unidadeMcu ? normalizeMcu(unidadeMcu) : '';
     const cleanUnidade = unidadeOperacional.trim();
     const cleanObs = observacao.trim();
     const qtyInput = parseInt(quantidade, 10);
@@ -101,6 +144,16 @@ export function RefugoModal({
       setFormError(
         `A quantidade deve ser um número inteiro entre ${VALIDATION_LIMITS.QUANTIDADE_MIN} e ${VALIDATION_LIMITS.QUANTIDADE_MAX}.`
       );
+      return;
+    }
+
+    if (
+      cleanMcu &&
+      (cleanMcu.length < VALIDATION_LIMITS.MCU_MIN ||
+        cleanMcu.length > VALIDATION_LIMITS.MCU_MAX ||
+        !VALIDATION_LIMITS.MCU_REGEX.test(cleanMcu))
+    ) {
+      setFormError('Código MCU inválido.');
       return;
     }
 
@@ -126,17 +179,23 @@ export function RefugoModal({
     }
 
     const mesReferencia = dataRegistro.slice(0, 7);
+    const responsavel = (operadorConfig.displayName || 'Operador Correios').slice(
+      0,
+      VALIDATION_LIMITS.DISPLAY_NAME_MAX
+    );
     setSaving(true);
 
     try {
       if (editingEntry) {
         const ref = doc(db, 'lancamentos_refugo', editingEntry.id);
         await updateDoc(ref, {
+          registradoPorNome: responsavel,
           motivoCodigo: selectedMotivo.codigo,
           motivoNome: selectedMotivo.nome.slice(0, 100),
           dataRegistro,
           mesReferencia,
           quantidade: qtyInput,
+          unidadeMcu: cleanMcu,
           unidadeOperacional: cleanUnidade,
           observacao: cleanObs,
           updatedAt: serverTimestamp(),
@@ -164,9 +223,11 @@ export function RefugoModal({
 
         const ref = doc(db, 'lancamentos_refugo', existingSameDayReason.id);
         await updateDoc(ref, {
+          registradoPorNome: responsavel,
           motivoCodigo: selectedMotivo.codigo,
           motivoNome: selectedMotivo.nome.slice(0, 100),
           quantidade: finalQty,
+          unidadeMcu: cleanMcu,
           unidadeOperacional: cleanUnidade,
           observacao: cleanObs || existingSameDayReason.observacao || '',
           updatedAt: serverTimestamp(),
@@ -181,18 +242,15 @@ export function RefugoModal({
           `${selectedMotivo.nome} em ${formatDateBR(dataRegistro)} atualizado para ${finalQty} un.`
         );
       } else {
-        const docId = `${userProfile.uid}_${dataRegistro}_${selectedMotivo.codigo}`;
+        const docId = `${toSafeIdSegment(cleanMcu || cleanUnidade)}_${dataRegistro}_${selectedMotivo.codigo}`;
         await setDoc(doc(db, 'lancamentos_refugo', docId), {
-          ownerId: userProfile.uid,
-          registradoPorNome: userProfile.displayName.slice(
-            0,
-            VALIDATION_LIMITS.DISPLAY_NAME_MAX
-          ),
+          registradoPorNome: responsavel,
           motivoCodigo: selectedMotivo.codigo,
           motivoNome: selectedMotivo.nome.slice(0, 100),
           dataRegistro,
           mesReferencia,
           quantidade: qtyInput,
+          unidadeMcu: cleanMcu,
           unidadeOperacional: cleanUnidade,
           observacao: cleanObs,
           createdAt: serverTimestamp(),
@@ -256,13 +314,39 @@ export function RefugoModal({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {activeUnidades.length > 0 && (
+            <div>
+              <label
+                htmlFor="modal-unit-select"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
+              >
+                Unidade Cadastrada (MCU)
+              </label>
+              <select
+                id="modal-unit-select"
+                value={
+                  activeUnidades.some((u) => u.mcu === unidadeMcu) ? unidadeMcu : ''
+                }
+                onChange={(e) => handleSelectRegisteredUnit(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
+              >
+                <option value="">Informar manualmente abaixo</option>
+                {activeUnidades.map((u) => (
+                  <option key={u.id} value={u.mcu}>
+                    MCU {u.mcu} — {u.nome} (Gestor: {u.gestorNome})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label
                 htmlFor="modal-data"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                Data do Lançamento *
+                Data *
               </label>
               <input
                 id="modal-data"
@@ -276,10 +360,28 @@ export function RefugoModal({
 
             <div>
               <label
+                htmlFor="modal-mcu"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
+              >
+                MCU
+              </label>
+              <input
+                id="modal-mcu"
+                type="text"
+                value={unidadeMcu}
+                onChange={(e) => setUnidadeMcu(normalizeMcu(e.target.value))}
+                placeholder="Ex: 00123456"
+                maxLength={VALIDATION_LIMITS.MCU_MAX}
+                className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
+              />
+            </div>
+
+            <div>
+              <label
                 htmlFor="modal-unidade"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                Unidade Operacional *
+                Unidade *
               </label>
               <input
                 id="modal-unidade"
