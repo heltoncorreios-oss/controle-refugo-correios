@@ -8,18 +8,16 @@ const __dirname = path.dirname(__filename);
 const distDir = path.join(__dirname, 'dist');
 const indexHtmlPath = path.join(distDir, 'index.html');
 
-async function ensureBuilt() {
-  if (!fs.existsSync(indexHtmlPath)) {
-    console.log('dist/index.html não encontrado. Gerando build de produção via Vite...');
-    const { build } = await import('vite');
-    await build({ root: __dirname });
-  }
-}
-
-await ensureBuilt();
+const readyPromise = fs.existsSync(indexHtmlPath)
+  ? Promise.resolve()
+  : import('vite').then(({ build }) => build({ root: __dirname }));
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+
+app.use((_req, _res, next) => {
+  readyPromise.then(() => next(), next);
+});
 
 app.use(express.static(distDir));
 
