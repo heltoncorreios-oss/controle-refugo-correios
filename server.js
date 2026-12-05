@@ -8,20 +8,18 @@ const __dirname = path.dirname(__filename);
 const distDir = path.join(__dirname, 'dist');
 const indexHtmlPath = path.join(distDir, 'index.html');
 
-const readyPromise = fs.existsSync(indexHtmlPath)
-  ? Promise.resolve()
-  : import('vite').then(({ build }) => build({ root: __dirname }));
-
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
-
-app.use((_req, _res, next) => {
-  readyPromise.then(() => next(), next);
-});
 
 app.use(express.static(distDir));
 
 app.use((_req, res) => {
+  if (!fs.existsSync(indexHtmlPath)) {
+    res
+      .status(503)
+      .send('Build não encontrado (dist/index.html). Execute "npm run build" antes de iniciar.');
+    return;
+  }
   res.sendFile(indexHtmlPath);
 });
 
