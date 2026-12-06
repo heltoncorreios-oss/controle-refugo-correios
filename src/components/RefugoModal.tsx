@@ -6,7 +6,6 @@ import {
   LancamentoRefugo,
   MotivoRefugo,
   OperadorConfig,
-  UnidadeCorreios,
   VALIDATION_LIMITS,
 } from '../types/refugo';
 import {
@@ -21,7 +20,6 @@ interface RefugoModalProps {
   editingEntry: LancamentoRefugo | null;
   entries: LancamentoRefugo[];
   motivos: MotivoRefugo[];
-  unidades: UnidadeCorreios[];
   operadorConfig: OperadorConfig;
   defaultMonth: string;
   onClose: () => void;
@@ -33,7 +31,6 @@ export function RefugoModal({
   editingEntry,
   entries,
   motivos,
-  unidades,
   operadorConfig,
   defaultMonth,
   onClose,
@@ -41,13 +38,6 @@ export function RefugoModal({
 }: RefugoModalProps) {
   const activeMotivos = motivos.filter((m) => m.ativo);
   const fallbackMotivo = activeMotivos[0] ?? motivos[0];
-  const activeUnidades = useMemo(
-    () =>
-      unidades
-        .filter((u) => u.ativa)
-        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
-    [unidades]
-  );
 
   const [motivoCodigo, setMotivoCodigo] = useState(fallbackMotivo?.codigo ?? 'MUDOU_SE');
   const [dataRegistro, setDataRegistro] = useState(getTodayISO());
@@ -109,18 +99,6 @@ export function RefugoModal({
   }, [editingEntry, entries, dataRegistro, motivoCodigo, unidadeMcu, unidadeOperacional]);
 
   if (!open) return null;
-
-  function handleSelectRegisteredUnit(mcuCode: string) {
-    if (!mcuCode) {
-      setUnidadeMcu('');
-      return;
-    }
-    const found = unidades.find((u) => u.mcu === mcuCode);
-    if (found) {
-      setUnidadeMcu(found.mcu);
-      setUnidadeOperacional(found.nome);
-    }
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -314,32 +292,6 @@ export function RefugoModal({
             </div>
           )}
 
-          {activeUnidades.length > 0 && (
-            <div>
-              <label
-                htmlFor="modal-unit-select"
-                className="block text-xs font-semibold text-slate-700 mb-1.5"
-              >
-                Unidade Cadastrada (MCU)
-              </label>
-              <select
-                id="modal-unit-select"
-                value={
-                  activeUnidades.some((u) => u.mcu === unidadeMcu) ? unidadeMcu : ''
-                }
-                onChange={(e) => handleSelectRegisteredUnit(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
-              >
-                <option value="">Informar manualmente abaixo</option>
-                {activeUnidades.map((u) => (
-                  <option key={u.id} value={u.mcu}>
-                    MCU {u.mcu} — {u.nome} (Gestor: {u.gestorNome})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label
@@ -363,16 +315,14 @@ export function RefugoModal({
                 htmlFor="modal-mcu"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                MCU
+                MCU (Ativo)
               </label>
               <input
                 id="modal-mcu"
                 type="text"
-                value={unidadeMcu}
-                onChange={(e) => setUnidadeMcu(normalizeMcu(e.target.value))}
-                placeholder="Ex: 00123456"
-                maxLength={VALIDATION_LIMITS.MCU_MAX}
-                className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
+                value={unidadeMcu || 'Não definido'}
+                disabled
+                className="w-full px-3 py-2 text-sm font-mono bg-slate-100 text-slate-600 border border-slate-200 rounded-md"
               />
             </div>
 
@@ -381,17 +331,14 @@ export function RefugoModal({
                 htmlFor="modal-unidade"
                 className="block text-xs font-semibold text-slate-700 mb-1.5"
               >
-                Unidade *
+                Unidade Selecionada
               </label>
               <input
                 id="modal-unidade"
                 type="text"
                 value={unidadeOperacional}
-                onChange={(e) => setUnidadeOperacional(e.target.value)}
-                placeholder="Ex: CDD Centro"
-                maxLength={VALIDATION_LIMITS.UNIDADE_MAX}
-                required
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
+                disabled
+                className="w-full px-3 py-2 text-sm font-semibold bg-slate-100 text-slate-700 border border-slate-200 rounded-md"
               />
             </div>
           </div>

@@ -1,16 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Building2, ShieldCheck, X } from 'lucide-react';
-import {
-  OperadorConfig,
-  UnidadeCorreios,
-  VALIDATION_LIMITS,
-} from '../types/refugo';
-import { normalizeMcu, normalizeSto } from '../utils/formatters';
+import React, { useEffect, useState } from 'react';
+import { Building2, X } from 'lucide-react';
+import { OperadorConfig, VALIDATION_LIMITS } from '../types/refugo';
 
 interface ProfileModalProps {
   open: boolean;
   operadorConfig: OperadorConfig;
-  unidades: UnidadeCorreios[];
   onSave: (config: OperadorConfig) => void;
   onClose: () => void;
   onSuccess: (msg: string) => void;
@@ -19,83 +13,32 @@ interface ProfileModalProps {
 export function ProfileModal({
   open,
   operadorConfig,
-  unidades,
   onSave,
   onClose,
   onSuccess,
 }: ProfileModalProps) {
   const [displayName, setDisplayName] = useState(operadorConfig.displayName);
   const [matricula, setMatricula] = useState(operadorConfig.matricula ?? '');
-  const [unidadeMcu, setUnidadeMcu] = useState(operadorConfig.unidadeMcu ?? '');
-  const [unidadeSto, setUnidadeSto] = useState(operadorConfig.unidadeSto ?? '');
-  const [unidadeOperacional, setUnidadeOperacional] = useState(
-    operadorConfig.unidadeOperacional
-  );
-  const [isGestor, setIsGestor] = useState(Boolean(operadorConfig.isGestor));
   const [error, setError] = useState<string | null>(null);
-
-  const activeUnidades = useMemo(
-    () =>
-      unidades
-        .filter((u) => u.ativa)
-        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
-    [unidades]
-  );
 
   useEffect(() => {
     if (!open) return;
     setDisplayName(operadorConfig.displayName);
     setMatricula(operadorConfig.matricula ?? '');
-    setUnidadeMcu(operadorConfig.unidadeMcu ?? '');
-    setUnidadeSto(operadorConfig.unidadeSto ?? '');
-    setUnidadeOperacional(operadorConfig.unidadeOperacional);
-    setIsGestor(Boolean(operadorConfig.isGestor));
     setError(null);
   }, [open, operadorConfig]);
 
   if (!open) return null;
-
-  function handleSelectRegisteredUnit(mcuCode: string) {
-    if (!mcuCode) {
-      setUnidadeMcu('');
-      setUnidadeSto('');
-      return;
-    }
-    const found = unidades.find((u) => u.mcu === mcuCode);
-    if (found) {
-      setUnidadeMcu(found.mcu);
-      setUnidadeSto(found.sto ?? '');
-      setUnidadeOperacional(found.nome);
-    }
-  }
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
     const cleanName = displayName.trim();
-    const cleanUnidade = unidadeOperacional.trim();
     const cleanMatricula = matricula.trim();
-    const cleanMcu = unidadeMcu ? normalizeMcu(unidadeMcu) : '';
 
     if (cleanName.length < 1 || cleanName.length > VALIDATION_LIMITS.DISPLAY_NAME_MAX) {
       setError('Informe um nome válido.');
-      return;
-    }
-    if (
-      cleanMcu &&
-      (cleanMcu.length < VALIDATION_LIMITS.MCU_MIN ||
-        cleanMcu.length > VALIDATION_LIMITS.MCU_MAX ||
-        !VALIDATION_LIMITS.MCU_REGEX.test(cleanMcu))
-    ) {
-      setError('Código MCU inválido (use letras maiúsculas, números ou hífen).');
-      return;
-    }
-    if (
-      cleanUnidade.length < VALIDATION_LIMITS.UNIDADE_MIN ||
-      cleanUnidade.length > VALIDATION_LIMITS.UNIDADE_MAX
-    ) {
-      setError('Informe a unidade operacional (mínimo 2 caracteres).');
       return;
     }
     if (cleanMatricula.length > VALIDATION_LIMITS.MATRICULA_MAX) {
@@ -104,18 +47,12 @@ export function ProfileModal({
     }
 
     onSave({
+      ...operadorConfig,
       displayName: cleanName,
       matricula: cleanMatricula,
-      unidadeMcu: cleanMcu,
-      unidadeSto: unidadeSto ? normalizeSto(unidadeSto).trim() : '',
-      unidadeOperacional: cleanUnidade,
-      isGestor,
+      isGestor: false,
     });
-    onSuccess(
-      isGestor
-        ? 'Perfil atualizado com Modo Gestor ativado.'
-        : 'Dados do operador e da unidade atualizados neste dispositivo.'
-    );
+    onSuccess('Dados do operador atualizados neste dispositivo.');
     onClose();
   }
 
@@ -131,7 +68,7 @@ export function ProfileModal({
           <div className="flex items-center gap-2.5">
             <Building2 className="w-5 h-5 text-[#FFD400] shrink-0" />
             <h2 id="profile-modal-title" className="text-base font-bold">
-              Identificação, Unidade (MCU) e Perfil
+              Identificação do Operador
             </h2>
           </div>
           <button
@@ -153,7 +90,7 @@ export function ProfileModal({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Nome do Operador / Gestor *
+              Nome do Operador *
             </label>
             <input
               type="text"
@@ -163,59 +100,6 @@ export function ProfileModal({
               required
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
             />
-          </div>
-
-          {activeUnidades.length > 0 && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Selecionar Unidade Cadastrada (MCU)
-              </label>
-              <select
-                value={
-                  activeUnidades.some((u) => u.mcu === unidadeMcu) ? unidadeMcu : ''
-                }
-                onChange={(e) => handleSelectRegisteredUnit(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
-              >
-                <option value="">Informar manualmente abaixo</option>
-                {activeUnidades.map((u) => (
-                  <option key={u.id} value={u.mcu}>
-                    MCU {u.mcu} — {u.nome} ({u.tipoUnidade})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Código MCU
-              </label>
-              <input
-                type="text"
-                value={unidadeMcu}
-                onChange={(e) => setUnidadeMcu(normalizeMcu(e.target.value))}
-                placeholder="Ex: 00123456"
-                maxLength={VALIDATION_LIMITS.MCU_MAX}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
-              />
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Unidade Operacional *
-              </label>
-              <input
-                type="text"
-                value={unidadeOperacional}
-                onChange={(e) => setUnidadeOperacional(e.target.value)}
-                placeholder="Ex: CDD Centro"
-                maxLength={VALIDATION_LIMITS.UNIDADE_MAX}
-                required
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
-              />
-            </div>
           </div>
 
           <div>
@@ -232,23 +116,17 @@ export function ProfileModal({
             />
           </div>
 
-          <label className="flex items-start gap-3 p-3.5 rounded-md border border-slate-200 bg-slate-50 cursor-pointer hover:bg-sky-50/40 transition-colors">
-            <input
-              type="checkbox"
-              checked={isGestor}
-              onChange={(e) => setIsGestor(e.target.checked)}
-              className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#00416B] focus:ring-[#00416B]"
-            />
-            <div>
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-                <ShieldCheck className="w-4 h-4 text-[#00416B]" />
-                <span>Opção de Gestor</span>
-              </div>
-              <p className="text-[11px] text-slate-600 mt-0.5">
-                Habilita a visão consolidada de todas as unidades por MCU e o filtro comparativo entre unidades no painel e nos totais mensais.
-              </p>
-            </div>
-          </label>
+          <div className="p-3.5 rounded-md border border-slate-200 bg-slate-50 space-y-1">
+            <p className="text-xs font-bold text-slate-700">Unidade Ativa na Sessão</p>
+            <p className="text-xs text-slate-900 font-semibold">
+              {operadorConfig.unidadeMcu
+                ? `MCU ${operadorConfig.unidadeMcu} — ${operadorConfig.unidadeOperacional}`
+                : operadorConfig.unidadeOperacional}
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Para consultar ou alterar outra unidade, use o botão Trocar Unidade na entrada do sistema.
+            </p>
+          </div>
 
           <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-200">
             <button

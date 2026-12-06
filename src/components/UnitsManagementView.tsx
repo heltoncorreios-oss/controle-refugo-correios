@@ -8,17 +8,13 @@ import {
 } from 'firebase/firestore';
 import {
   Building2,
-  Check,
   Edit2,
   Plus,
-  ShieldCheck,
   Trash2,
-  UserCheck,
   X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
-  LancamentoRefugo,
   OperadorConfig,
   TIPOS_UNIDADE,
   TipoUnidade,
@@ -26,7 +22,6 @@ import {
   VALIDATION_LIMITS,
 } from '../types/refugo';
 import {
-  formatMonthLabel,
   normalizeMcu,
   normalizeSto,
   toSafeIdSegment,
@@ -35,21 +30,13 @@ import { ConfirmModal } from './ConfirmModal';
 
 interface UnitsManagementViewProps {
   unidades: UnidadeCorreios[];
-  entries: LancamentoRefugo[];
-  selectedMonth: string;
   operadorConfig: OperadorConfig;
-  onSelectUnit: (unit: UnidadeCorreios) => void;
-  onToggleGestor: (enabled: boolean) => void;
   onToast: (message: string) => void;
 }
 
 export function UnitsManagementView({
   unidades,
-  entries,
-  selectedMonth,
   operadorConfig,
-  onSelectUnit,
-  onToggleGestor,
   onToast,
 }: UnitsManagementViewProps) {
   const [editingUnit, setEditingUnit] = useState<UnidadeCorreios | null>(null);
@@ -64,33 +51,18 @@ export function UnitsManagementView({
   const [deleteTarget, setDeleteTarget] = useState<UnidadeCorreios | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const monthlyTotalsByUnit = useMemo(() => {
-    const totals = new Map<string, number>();
-    const monthEntries = entries.filter((e) => e.mesReferencia === selectedMonth);
-
-    for (const u of unidades) {
-      let sum = 0;
-      const nameSeg = toSafeIdSegment(u.nome);
-      for (const e of monthEntries) {
-        if (e.unidadeMcu) {
-          if (e.unidadeMcu === u.mcu) sum += e.quantidade;
-        } else if (toSafeIdSegment(e.unidadeOperacional) === nameSeg) {
-          sum += e.quantidade;
-        }
+  const visibleUnidades = useMemo(() => {
+    const selectedOnly = unidades.filter((u) => {
+      if (operadorConfig.unidadeMcu) {
+        return u.mcu === operadorConfig.unidadeMcu;
       }
-      totals.set(u.id, sum);
-    }
-    return totals;
-  }, [unidades, entries, selectedMonth]);
-
-  const sortedUnidades = useMemo(
-    () =>
-      [...unidades].sort((a, b) => {
-        if (a.ativa !== b.ativa) return a.ativa ? -1 : 1;
-        return a.nome.localeCompare(b.nome, 'pt-BR');
-      }),
-    [unidades]
-  );
+      return (
+        toSafeIdSegment(operadorConfig.unidadeOperacional) ===
+        toSafeIdSegment(u.nome)
+      );
+    });
+    return selectedOnly.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  }, [unidades, operadorConfig.unidadeMcu, operadorConfig.unidadeOperacional]);
 
   function resetForm() {
     setEditingUnit(null);
@@ -195,7 +167,9 @@ export function UnitsManagementView({
         }).catch((err) =>
           handleFirestoreError(err, OperationType.CREATE, `unidades/${docId}`)
         );
-        onToast(`Unidade "${cleanNome}" cadastrada com MCU ${cleanMcu}.`);
+        onToast(
+          `Unidade "${cleanNome}" (MCU ${cleanMcu}) cadastrada. Use Trocar Unidade para acessá-la na entrada.`
+        );
       }
       resetForm();
     } catch (err) {
@@ -242,39 +216,24 @@ export function UnitsManagementView({
 
   return (
     <div className="space-y-6">
-      {/* Gestor Banner */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-md bg-[#003B6F] text-[#FFD400] flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-slate-900">
-              Cadastro de Unidades (MCU) e Gestão
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Cadastre cada unidade operacional pelo código MCU e defina seu gestor responsável. No Modo Gestor você acompanha todas as unidades consolidadas.
-            </p>
-          </div>
+      {/* Header Card */}
+      <div className="bg-white border border-slate-200 rounded-lg p-5 flex items-start gap-3">
+        <div className="w-10 h-10 rounded-md bg-[#003B6F] text-[#FFD400] flex items-center justify-center shrink-0">
+          <Building2 className="w-5 h-5" />
         </div>
-
-        <div className="flex items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => onToggleGestor(!operadorConfig.isGestor)}
-            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
-              operadorConfig.isGestor
-                ? 'bg-[#003B6F] text-[#FFD400] border-[#00274D]'
-                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-            }`}
-          >
-            <UserCheck className="w-4 h-4 shrink-0" />
-            <span>
-              {operadorConfig.isGestor
-                ? 'Modo Gestor Ativo (Todas Unidades)'
-                : 'Ativar Modo Gestor'}
-            </span>
-          </button>
+        <div>
+          <h2 className="text-base font-bold text-slate-900">
+            Cadastro de Unidades (MCU)
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Você pode cadastrar novas unidades por MCU/STO ou consultar e editar os dados da unidade atualmente selecionada (
+            <strong className="text-slate-700">
+              {operadorConfig.unidadeMcu
+                ? `MCU ${operadorConfig.unidadeMcu} — ${operadorConfig.unidadeOperacional}`
+                : operadorConfig.unidadeOperacional}
+            </strong>
+            ).
+          </p>
         </div>
       </div>
 
@@ -431,27 +390,27 @@ export function UnitsManagementView({
           </form>
         </div>
 
-        {/* Units Table */}
+        {/* Selected Unit Table */}
         <div className="xl:col-span-8 bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                Unidades Cadastradas ({unidades.length})
+                Unidade Selecionada na Sessão
               </h3>
               <p className="text-xs text-slate-500">
-                Volume mensal referente a {formatMonthLabel(selectedMonth)}
+                Apenas a unidade selecionada na entrada pode ser consultada ou alterada aqui.
               </p>
             </div>
           </div>
 
-          {sortedUnidades.length === 0 ? (
+          {visibleUnidades.length === 0 ? (
             <div className="p-10 text-center">
               <Building2 className="w-10 h-10 text-slate-300 mx-auto mb-3" />
               <p className="text-sm font-semibold text-slate-700 mb-1">
-                Nenhuma unidade cadastrada por MCU ainda
+                Unidade ativa ainda não cadastrada no diretório MCU
               </p>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Use o formulário ao lado para cadastrar as unidades (CDD, CEE, AC, CTCE) com seu código MCU e gestor responsável.
+                Use o formulário ao lado para cadastrar a unidade com seu código MCU e gestor responsável, ou clique em Trocar Unidade para selecionar uma unidade cadastrada na tela de entrada.
               </p>
             </div>
           ) : (
@@ -459,99 +418,68 @@ export function UnitsManagementView({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                    <th className="py-3 px-4">MCU</th>
+                    <th className="py-3 px-4">MCU / STO</th>
                     <th className="py-3 px-4">Unidade / Tipo</th>
                     <th className="py-3 px-4">Gestor Responsável</th>
-                    <th className="py-3 px-4 text-right">Refugo no Mês</th>
                     <th className="py-3 px-4 text-center">Situação</th>
                     <th className="py-3 px-4 text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {sortedUnidades.map((u) => {
-                    const isCurrentUnit =
-                      operadorConfig.unidadeMcu === u.mcu ||
-                      (!operadorConfig.unidadeMcu &&
-                        toSafeIdSegment(operadorConfig.unidadeOperacional) ===
-                          toSafeIdSegment(u.nome));
-                    const totalMes = monthlyTotalsByUnit.get(u.id) ?? 0;
-
-                    return (
-                      <tr
-                        key={u.id}
-                        className={`transition-colors ${
-                          isCurrentUnit ? 'bg-sky-50/50' : 'hover:bg-slate-50/80'
-                        }`}
-                      >
-                        <td className="py-3 px-4 font-mono whitespace-nowrap">
-                          <div className="font-bold text-[#00416B]">{u.mcu}</div>
-                          {u.sto && (
-                            <div className="text-[11px] text-slate-500">STO: {u.sto}</div>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900 text-sm">
-                            {u.nome}
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            Tipo: {u.tipoUnidade}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
-                          {u.gestorNome}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono text-sm font-bold tabular-nums text-[#00416B]">
-                          {totalMes.toLocaleString('pt-BR')}
-                        </td>
-                        <td className="py-3 px-4 text-center whitespace-nowrap">
+                  {visibleUnidades.map((u) => (
+                    <tr key={u.id} className="bg-sky-50/40 transition-colors">
+                      <td className="py-3 px-4 font-mono whitespace-nowrap">
+                        <div className="font-bold text-[#00416B]">{u.mcu}</div>
+                        {u.sto && (
+                          <div className="text-[11px] text-slate-500">STO: {u.sto}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900 text-sm">
+                          {u.nome}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Tipo: {u.tipoUnidade}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
+                        {u.gestorNome}
+                      </td>
+                      <td className="py-3 px-4 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleAtiva(u)}
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer transition-colors ${
+                            u.ativa
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                          }`}
+                        >
+                          {u.ativa ? 'Ativa' : 'Inativa'}
+                        </button>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleToggleAtiva(u)}
-                            className={`px-2.5 py-1 text-[11px] font-semibold rounded border cursor-pointer transition-colors ${
-                              u.ativa
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
-                            }`}
+                            onClick={() => handleStartEdit(u)}
+                            title="Editar unidade selecionada"
+                            className="p-1.5 text-slate-500 hover:text-[#00416B] hover:bg-sky-50 rounded transition-colors cursor-pointer"
                           >
-                            {u.ativa ? 'Ativa' : 'Inativa'}
+                            <Edit2 className="w-3.5 h-3.5" />
                           </button>
-                        </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => onSelectUnit(u)}
-                              title="Definir como unidade ativa deste dispositivo"
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded border transition-colors cursor-pointer ${
-                                isCurrentUnit
-                                  ? 'bg-[#003B6F] text-[#FFD400] border-[#00274D]'
-                                  : 'bg-white text-[#00416B] border-slate-300 hover:bg-sky-50'
-                              }`}
-                            >
-                              <Check className="w-3 h-3" />
-                              <span>{isCurrentUnit ? 'Ativa' : 'Selecionar'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleStartEdit(u)}
-                              title="Editar unidade"
-                              className="p-1.5 text-slate-500 hover:text-[#00416B] hover:bg-sky-50 rounded transition-colors cursor-pointer"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(u)}
-                              title="Excluir unidade"
-                              className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(u)}
+                            title="Excluir unidade selecionada"
+                            className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>

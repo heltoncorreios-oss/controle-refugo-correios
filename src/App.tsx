@@ -10,7 +10,6 @@ import {
   LayoutDashboard,
   Menu,
   Plus,
-  ShieldCheck,
   X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from './firebase';
@@ -67,7 +66,7 @@ function loadOperadorConfig(): OperadorConfig {
       unidadeSto: parsed.unidadeSto ? normalizeSto(parsed.unidadeSto) : '',
       unidadeOperacional:
         parsed.unidadeOperacional?.trim() || DEFAULT_OPERADOR.unidadeOperacional,
-      isGestor: Boolean(parsed.isGestor),
+      isGestor: false,
     };
   } catch {
     return DEFAULT_OPERADOR;
@@ -89,7 +88,6 @@ function MainWorkspace() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('diario');
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthISO());
-  const [gestorScope, setGestorScope] = useState<string>('ALL');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [entries, setEntries] = useState<LancamentoRefugo[]>([]);
@@ -111,32 +109,15 @@ function MainWorkspace() {
   }, [toast]);
 
   function handleSaveOperadorConfig(next: OperadorConfig) {
-    setOperadorConfig(next);
-    if (next.isGestor && !operadorConfig.isGestor) {
-      setGestorScope('ALL');
-    }
+    const sanitized: OperadorConfig = {
+      ...next,
+      isGestor: false,
+    };
+    setOperadorConfig(sanitized);
     try {
-      localStorage.setItem(STORAGE_KEY_OPERADOR, JSON.stringify(next));
+      localStorage.setItem(STORAGE_KEY_OPERADOR, JSON.stringify(sanitized));
     } catch {
       // ignore storage quota issues
-    }
-  }
-
-  function handleToggleGestor(enabled: boolean) {
-    const next: OperadorConfig = {
-      ...operadorConfig,
-      isGestor: enabled,
-    };
-    handleSaveOperadorConfig(next);
-    if (enabled) {
-      setGestorScope('ALL');
-      setToast('Modo Gestor ativado: visão consolidada de todas as unidades (MCU).');
-    } else {
-      setToast(
-        operadorConfig.unidadeMcu
-          ? `Modo Operador ativo para MCU ${operadorConfig.unidadeMcu}.`
-          : `Modo Operador ativo para ${operadorConfig.unidadeOperacional}.`
-      );
     }
   }
 
@@ -149,19 +130,7 @@ function MainWorkspace() {
       isGestor: false,
     };
     handleSaveOperadorConfig(next);
-    setGestorScope(unit.mcu);
     setToast(`Unidade ativa definida: MCU ${unit.mcu} — ${unit.nome}.`);
-  }
-
-  function handleEnterAsGestor() {
-    const next: OperadorConfig = {
-      ...operadorConfig,
-      isGestor: true,
-    };
-    handleSaveOperadorConfig(next);
-    setGestorScope('ALL');
-    setUnitSelectorOpen(false);
-    setToast('Modo Gestor ativado: visão consolidada de todas as unidades (MCU).');
   }
 
   // Real-time Firestore Listeners (Direct access without auth gate)
@@ -248,47 +217,8 @@ function MainWorkspace() {
     [customMotivos]
   );
 
-  const isGestorView = operadorConfig.isGestor && gestorScope === 'ALL';
-
   const { scopedEntries, scopedFechamentos, scopeLabel, activeOperadorForViews } =
     useMemo(() => {
-      if (operadorConfig.isGestor) {
-        if (gestorScope === 'ALL') {
-          return {
-            scopedEntries: entries,
-            scopedFechamentos: fechamentos,
-            scopeLabel: 'Todas as Unidades (Modo Gestor)',
-            activeOperadorForViews: operadorConfig,
-          };
-        }
-        const targetUnit = unidades.find((u) => u.mcu === gestorScope);
-        const targetNameSeg = targetUnit ? toSafeIdSegment(targetUnit.nome) : '';
-        return {
-          scopedEntries: entries.filter((e) => {
-            if (e.unidadeMcu) return e.unidadeMcu === gestorScope;
-            return targetNameSeg
-              ? toSafeIdSegment(e.unidadeOperacional) === targetNameSeg
-              : false;
-          }),
-          scopedFechamentos: fechamentos.filter((f) => {
-            if (f.unidadeMcu) return f.unidadeMcu === gestorScope;
-            return targetNameSeg
-              ? toSafeIdSegment(f.unidadeOperacional) === targetNameSeg
-              : false;
-          }),
-          scopeLabel: targetUnit
-            ? `MCU ${targetUnit.mcu} — ${targetUnit.nome}`
-            : `MCU ${gestorScope}`,
-          activeOperadorForViews: targetUnit
-            ? {
-                ...operadorConfig,
-                unidadeMcu: targetUnit.mcu,
-                unidadeOperacional: targetUnit.nome,
-              }
-            : operadorConfig,
-        };
-      }
-
       if (operadorConfig.unidadeMcu) {
         const myMcu = operadorConfig.unidadeMcu;
         const myNameSeg = toSafeIdSegment(operadorConfig.unidadeOperacional);
@@ -306,13 +236,22 @@ function MainWorkspace() {
         };
       }
 
+      const fallbackSeg = toSafeIdSegment(operadorConfig.unidadeOperacional);
       return {
-        scopedEntries: entries,
-        scopedFechamentos: fechamentos,
+        scopedEntries: entries.filter(
+          (e) =>
+            !e.unidadeMcu &&
+            toSafeIdSegment(e.unidadeOperacional) === fallbackSeg
+        ),
+        scopedFechamentos: fechamentos.filter(
+          (f) =>
+            !f.unidadeMcu &&
+            toSafeIdSegment(f.unidadeOperacional) === fallbackSeg
+        ),
         scopeLabel: operadorConfig.unidadeOperacional,
         activeOperadorForViews: operadorConfig,
       };
-    }, [operadorConfig, gestorScope, entries, fechamentos, unidades]);
+    }, [operadorConfig, entries, fechamentos]);
 
   function handleOpenNew() {
     setEditingEntry(null);
@@ -394,24 +333,6 @@ function MainWorkspace() {
         <div className="p-4 border-t border-white/10 space-y-2.5">
           <button
             type="button"
-            onClick={() => handleToggleGestor(!operadorConfig.isGestor)}
-            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs font-bold transition-colors cursor-pointer ${
-              operadorConfig.isGestor
-                ? 'bg-[#FFD400] text-[#00274D]'
-                : 'bg-white/10 text-sky-100 hover:bg-white/15'
-            }`}
-          >
-            <span className="inline-flex items-center gap-2 truncate">
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span>{operadorConfig.isGestor ? 'Modo Gestor Ativo' : 'Opção de Gestor'}</span>
-            </span>
-            <span className="text-[10px] uppercase tracking-wider opacity-80">
-              {operadorConfig.isGestor ? 'ON' : 'OFF'}
-            </span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setUnitSelectorOpen(true)}
             className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs font-bold bg-[#FFD400] hover:bg-[#F0C600] text-[#00274D] transition-colors cursor-pointer"
           >
@@ -438,7 +359,7 @@ function MainWorkspace() {
               </span>
             </div>
             <p className="text-[10px] text-sky-300 mt-1">
-              Editar operador, MCU e perfil
+              Editar operador e matrícula
             </p>
           </button>
         </div>
@@ -480,28 +401,6 @@ function MainWorkspace() {
               <Building2 className="w-3.5 h-3.5 text-[#00416B] shrink-0" />
               <span>Trocar Unidade</span>
             </button>
-
-            {operadorConfig.isGestor && (
-              <div className="flex items-center gap-1.5 bg-sky-50 border border-[#00416B]/30 rounded-md px-2.5 py-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#00416B] shrink-0" />
-                <label htmlFor="gestor-scope-select" className="sr-only">
-                  Filtro de Unidade (Modo Gestor)
-                </label>
-                <select
-                  id="gestor-scope-select"
-                  value={gestorScope}
-                  onChange={(e) => setGestorScope(e.target.value)}
-                  className="text-xs font-semibold text-[#003B6F] bg-transparent focus:outline-none cursor-pointer max-w-[190px]"
-                >
-                  <option value="ALL">Todas as Unidades (Gestor)</option>
-                  {unidades.map((u) => (
-                    <option key={u.id} value={u.mcu}>
-                      MCU {u.mcu} — {u.nome}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
 
             <div className="flex items-center gap-2 bg-slate-50 border border-slate-300 rounded-md px-2.5 py-1.5">
               <CalendarDays className="w-3.5 h-3.5 text-[#00416B] shrink-0" />
@@ -558,7 +457,7 @@ function MainWorkspace() {
               unidades={unidades}
               selectedMonth={selectedMonth}
               loading={dataLoading}
-              isGestorView={isGestorView}
+              isGestorView={false}
               scopeLabel={scopeLabel}
               onOpenNewModal={handleOpenNew}
               onNavigateTab={setActiveTab}
@@ -569,7 +468,6 @@ function MainWorkspace() {
             <DailyLogView
               entries={scopedEntries}
               motivos={allMotivos}
-              unidades={unidades}
               selectedMonth={selectedMonth}
               operadorConfig={activeOperadorForViews}
               loading={dataLoading}
@@ -586,7 +484,7 @@ function MainWorkspace() {
               fechamentos={scopedFechamentos}
               selectedMonth={selectedMonth}
               operadorConfig={activeOperadorForViews}
-              isGestorView={isGestorView}
+              isGestorView={false}
               scopeLabel={scopeLabel}
               onToast={setToast}
             />
@@ -595,11 +493,7 @@ function MainWorkspace() {
           {activeTab === 'unidades' && (
             <UnitsManagementView
               unidades={unidades}
-              entries={entries}
-              selectedMonth={selectedMonth}
               operadorConfig={operadorConfig}
-              onSelectUnit={handleSelectUnit}
-              onToggleGestor={handleToggleGestor}
               onToast={setToast}
             />
           )}
@@ -626,9 +520,8 @@ function MainWorkspace() {
       <RefugoModal
         open={refugoModalOpen}
         editingEntry={editingEntry}
-        entries={entries}
+        entries={scopedEntries}
         motivos={allMotivos}
-        unidades={unidades}
         operadorConfig={activeOperadorForViews}
         defaultMonth={selectedMonth}
         onClose={() => {
@@ -641,7 +534,6 @@ function MainWorkspace() {
       <ProfileModal
         open={profileModalOpen}
         operadorConfig={operadorConfig}
-        unidades={unidades}
         onSave={handleSaveOperadorConfig}
         onClose={() => setProfileModalOpen(false)}
         onSuccess={(msg) => setToast(msg)}
@@ -653,7 +545,6 @@ function MainWorkspace() {
         operadorConfig={operadorConfig}
         onSelectUnit={handleSelectUnit}
         onEnterSystem={() => setUnitSelectorOpen(false)}
-        onEnterAsGestor={handleEnterAsGestor}
         onToast={(msg) => setToast(msg)}
         onClose={() => setUnitSelectorOpen(false)}
       />

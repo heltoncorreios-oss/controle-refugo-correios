@@ -553,7 +553,7 @@ export function MonthlyTotalsView({
         </div>
       </div>
 
-      {(isGestorView || totalsByUnit.length > 1) && totalsByUnit.length > 0 && (
+      {isGestorView && totalsByUnit.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>

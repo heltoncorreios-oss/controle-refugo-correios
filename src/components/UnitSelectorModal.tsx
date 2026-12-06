@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Hash,
   PlusCircle,
-  ShieldCheck,
   X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -26,7 +25,6 @@ interface UnitSelectorModalProps {
   operadorConfig: OperadorConfig;
   onSelectUnit: (unit: UnidadeCorreios) => void;
   onEnterSystem: () => void;
-  onEnterAsGestor: () => void;
   onToast: (msg: string) => void;
   onClose?: () => void;
 }
@@ -37,7 +35,6 @@ export function UnitSelectorModal({
   operadorConfig,
   onSelectUnit,
   onEnterSystem,
-  onEnterAsGestor,
   onToast,
   onClose,
 }: UnitSelectorModalProps) {
@@ -229,13 +226,9 @@ export function UnitSelectorModal({
   }
 
   const activeUnitObj = unidades.find((u) => u.mcu === operadorConfig.unidadeMcu);
-  const activeEnvironmentLabel = operadorConfig.isGestor
-    ? `Modo Gestor — Todas as Unidades${
-        operadorConfig.unidadeMcu ? ` (Base: MCU ${operadorConfig.unidadeMcu})` : ''
-      }`
-    : operadorConfig.unidadeMcu
-      ? `${activeUnitObj?.nome || operadorConfig.unidadeOperacional} (MCU: ${operadorConfig.unidadeMcu})`
-      : `${operadorConfig.unidadeOperacional}`;
+  const activeEnvironmentLabel = operadorConfig.unidadeMcu
+    ? `${activeUnitObj?.nome || operadorConfig.unidadeOperacional} (MCU: ${operadorConfig.unidadeMcu})`
+    : `${operadorConfig.unidadeOperacional}`;
 
   return (
     <div
@@ -479,19 +472,9 @@ export function UnitSelectorModal({
 
           {/* Registered Units List */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-extrabold tracking-wide text-slate-800 uppercase">
-                OU SELECIONE UMA UNIDADE JÁ CADASTRADA:
-              </p>
-              <button
-                type="button"
-                onClick={onEnterAsGestor}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00416B] hover:underline cursor-pointer shrink-0"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Visão Gestor</span>
-              </button>
-            </div>
+            <p className="text-xs font-extrabold tracking-wide text-slate-800 uppercase">
+              OU SELECIONE UMA UNIDADE JÁ CADASTRADA:
+            </p>
 
             {activeUnidades.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center">
@@ -514,8 +497,7 @@ export function UnitSelectorModal({
             ) : (
               <div className="max-h-60 overflow-y-auto pr-1 space-y-2.5">
                 {activeUnidades.map((u) => {
-                  const isCurrent =
-                    !operadorConfig.isGestor && operadorConfig.unidadeMcu === u.mcu;
+                  const isCurrent = operadorConfig.unidadeMcu === u.mcu;
                   return (
                     <button
                       key={u.id}

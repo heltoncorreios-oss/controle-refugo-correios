@@ -21,7 +21,6 @@ import {
   LancamentoRefugo,
   MotivoRefugo,
   OperadorConfig,
-  UnidadeCorreios,
   VALIDATION_LIMITS,
 } from '../types/refugo';
 import {
@@ -37,7 +36,6 @@ import { ConfirmModal } from './ConfirmModal';
 interface DailyLogViewProps {
   entries: LancamentoRefugo[];
   motivos: MotivoRefugo[];
-  unidades: UnidadeCorreios[];
   selectedMonth: string;
   operadorConfig: OperadorConfig;
   loading: boolean;
@@ -48,7 +46,6 @@ interface DailyLogViewProps {
 export function DailyLogView({
   entries,
   motivos,
-  unidades,
   selectedMonth,
   operadorConfig,
   loading,
@@ -56,13 +53,6 @@ export function DailyLogView({
   onToast,
 }: DailyLogViewProps) {
   const activeMotivos = useMemo(() => motivos.filter((m) => m.ativo), [motivos]);
-  const activeUnidades = useMemo(
-    () =>
-      unidades
-        .filter((u) => u.ativa)
-        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
-    [unidades]
-  );
 
   const [entryDate, setEntryDate] = useState(() => {
     const today = getTodayISO();
@@ -140,18 +130,6 @@ export function DailyLogView({
       const next = Math.max(0, Math.min(VALIDATION_LIMITS.QUANTIDADE_MAX, curr + delta));
       return { ...prev, [codigo]: String(next) };
     });
-  }
-
-  function handleSelectUnit(mcuCode: string) {
-    if (!mcuCode) {
-      setUnidadeMcu('');
-      return;
-    }
-    const found = unidades.find((u) => u.mcu === mcuCode);
-    if (found) {
-      setUnidadeMcu(found.mcu);
-      setUnidadeOperacional(found.nome);
-    }
   }
 
   async function handleSaveDailyBatch() {
@@ -385,65 +363,35 @@ export function DailyLogView({
               />
             </div>
 
-            {activeUnidades.length > 0 && (
-              <div>
-                <label
-                  htmlFor="sheet-unit-select"
-                  className="block text-xs font-semibold text-slate-700 mb-1"
-                >
-                  Unidade Cadastrada (MCU)
-                </label>
-                <select
-                  id="sheet-unit-select"
-                  value={
-                    activeUnidades.some((u) => u.mcu === unidadeMcu) ? unidadeMcu : ''
-                  }
-                  onChange={(e) => handleSelectUnit(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
-                >
-                  <option value="">Informar manualmente</option>
-                  {activeUnidades.map((u) => (
-                    <option key={u.id} value={u.mcu}>
-                      {u.mcu} — {u.nome}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
             <div>
               <label
                 htmlFor="sheet-mcu"
                 className="block text-xs font-semibold text-slate-700 mb-1"
               >
-                Código MCU
+                Código MCU (Ativo)
               </label>
               <input
                 id="sheet-mcu"
                 type="text"
-                value={unidadeMcu}
-                onChange={(e) => setUnidadeMcu(normalizeMcu(e.target.value))}
-                maxLength={VALIDATION_LIMITS.MCU_MAX}
-                placeholder="Ex: 00123456"
-                className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
+                value={unidadeMcu || 'Não definido'}
+                disabled
+                className="w-full px-3 py-2 text-sm font-mono bg-slate-100 text-slate-600 border border-slate-200 rounded-md"
               />
             </div>
 
-            <div className={activeUnidades.length > 0 ? '' : 'sm:col-span-2'}>
+            <div className="sm:col-span-2">
               <label
                 htmlFor="sheet-unit"
                 className="block text-xs font-semibold text-slate-700 mb-1"
               >
-                Unidade Operacional *
+                Unidade Operacional Selecionada
               </label>
               <input
                 id="sheet-unit"
                 type="text"
                 value={unidadeOperacional}
-                onChange={(e) => setUnidadeOperacional(e.target.value)}
-                maxLength={VALIDATION_LIMITS.UNIDADE_MAX}
-                placeholder="Ex: CDD Centro"
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
+                disabled
+                className="w-full px-3 py-2 text-sm font-semibold bg-slate-100 text-slate-700 border border-slate-200 rounded-md"
               />
             </div>
           </div>
