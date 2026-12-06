@@ -29,6 +29,7 @@ import {
   formatMonthLabel,
   getCurrentMonthISO,
   normalizeMcu,
+  normalizeSto,
   toSafeIdSegment,
 } from './utils/formatters';
 import { CorreiosLogo } from './components/CorreiosLogo';
@@ -40,6 +41,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProfileModal } from './components/ProfileModal';
 import { ReasonsCatalogView } from './components/ReasonsCatalogView';
 import { RefugoModal } from './components/RefugoModal';
+import { UnitSelectorModal } from './components/UnitSelectorModal';
 import { UnitsManagementView } from './components/UnitsManagementView';
 
 const STORAGE_KEY_OPERADOR = 'correios_refugo_operador_v1';
@@ -48,6 +50,7 @@ const DEFAULT_OPERADOR: OperadorConfig = {
   displayName: 'Operador Correios',
   matricula: '',
   unidadeMcu: '',
+  unidadeSto: '',
   unidadeOperacional: 'CDD Centro',
   isGestor: false,
 };
@@ -61,6 +64,7 @@ function loadOperadorConfig(): OperadorConfig {
       displayName: parsed.displayName?.trim() || DEFAULT_OPERADOR.displayName,
       matricula: parsed.matricula?.trim() || '',
       unidadeMcu: parsed.unidadeMcu ? normalizeMcu(parsed.unidadeMcu) : '',
+      unidadeSto: parsed.unidadeSto ? normalizeSto(parsed.unidadeSto) : '',
       unidadeOperacional:
         parsed.unidadeOperacional?.trim() || DEFAULT_OPERADOR.unidadeOperacional,
       isGestor: Boolean(parsed.isGestor),
@@ -97,6 +101,7 @@ function MainWorkspace() {
   const [refugoModalOpen, setRefugoModalOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<LancamentoRefugo | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [unitSelectorOpen, setUnitSelectorOpen] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
@@ -139,13 +144,24 @@ function MainWorkspace() {
     const next: OperadorConfig = {
       ...operadorConfig,
       unidadeMcu: unit.mcu,
+      unidadeSto: unit.sto || '',
       unidadeOperacional: unit.nome,
+      isGestor: false,
     };
     handleSaveOperadorConfig(next);
-    if (operadorConfig.isGestor) {
-      setGestorScope(unit.mcu);
-    }
+    setGestorScope(unit.mcu);
     setToast(`Unidade ativa definida: MCU ${unit.mcu} — ${unit.nome}.`);
+  }
+
+  function handleEnterAsGestor() {
+    const next: OperadorConfig = {
+      ...operadorConfig,
+      isGestor: true,
+    };
+    handleSaveOperadorConfig(next);
+    setGestorScope('ALL');
+    setUnitSelectorOpen(false);
+    setToast('Modo Gestor ativado: visão consolidada de todas as unidades (MCU).');
   }
 
   // Real-time Firestore Listeners (Direct access without auth gate)
@@ -193,6 +209,7 @@ function MainWorkspace() {
           return {
             id: d.id,
             mcu: String(data.mcu || d.id),
+            sto: data.sto ? String(data.sto) : undefined,
             nome: String(data.nome || ''),
             tipoUnidade: (data.tipoUnidade as TipoUnidade) || 'CDD',
             gestorNome: String(data.gestorNome || ''),
@@ -395,6 +412,17 @@ function MainWorkspace() {
 
           <button
             type="button"
+            onClick={() => setUnitSelectorOpen(true)}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs font-bold bg-[#FFD400] hover:bg-[#F0C600] text-[#00274D] transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2 truncate">
+              <Building2 className="w-4 h-4 shrink-0" />
+              <span>Trocar Unidade (MCU)</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setProfileModalOpen(true)}
             className="w-full text-left p-2.5 rounded-md bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
           >
@@ -444,6 +472,15 @@ function MainWorkspace() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setUnitSelectorOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#003B6F] bg-sky-50 hover:bg-sky-100 border border-[#00416B]/25 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Building2 className="w-3.5 h-3.5 text-[#00416B] shrink-0" />
+              <span>Trocar Unidade</span>
+            </button>
+
             {operadorConfig.isGestor && (
               <div className="flex items-center gap-1.5 bg-sky-50 border border-[#00416B]/30 rounded-md px-2.5 py-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-[#00416B] shrink-0" />
@@ -608,6 +645,17 @@ function MainWorkspace() {
         onSave={handleSaveOperadorConfig}
         onClose={() => setProfileModalOpen(false)}
         onSuccess={(msg) => setToast(msg)}
+      />
+
+      <UnitSelectorModal
+        open={unitSelectorOpen}
+        unidades={unidades}
+        operadorConfig={operadorConfig}
+        onSelectUnit={handleSelectUnit}
+        onEnterSystem={() => setUnitSelectorOpen(false)}
+        onEnterAsGestor={handleEnterAsGestor}
+        onToast={(msg) => setToast(msg)}
+        onClose={() => setUnitSelectorOpen(false)}
       />
     </div>
   );

@@ -28,6 +28,7 @@ import {
 import {
   formatMonthLabel,
   normalizeMcu,
+  normalizeSto,
   toSafeIdSegment,
 } from '../utils/formatters';
 import { ConfirmModal } from './ConfirmModal';
@@ -53,6 +54,7 @@ export function UnitsManagementView({
 }: UnitsManagementViewProps) {
   const [editingUnit, setEditingUnit] = useState<UnidadeCorreios | null>(null);
   const [mcu, setMcu] = useState('');
+  const [sto, setSto] = useState('');
   const [nome, setNome] = useState('');
   const [tipoUnidade, setTipoUnidade] = useState<TipoUnidade>('CDD');
   const [gestorNome, setGestorNome] = useState('');
@@ -93,6 +95,7 @@ export function UnitsManagementView({
   function resetForm() {
     setEditingUnit(null);
     setMcu('');
+    setSto('');
     setNome('');
     setTipoUnidade('CDD');
     setGestorNome('');
@@ -102,6 +105,7 @@ export function UnitsManagementView({
   function handleStartEdit(unit: UnidadeCorreios) {
     setEditingUnit(unit);
     setMcu(unit.mcu);
+    setSto(unit.sto || '');
     setNome(unit.nome);
     setTipoUnidade(unit.tipoUnidade);
     setGestorNome(unit.gestorNome);
@@ -113,6 +117,7 @@ export function UnitsManagementView({
     setFormError(null);
 
     const cleanMcu = normalizeMcu(mcu);
+    const cleanSto = normalizeSto(sto).trim();
     const cleanNome = nome.trim();
     const cleanGestor = gestorNome.trim();
 
@@ -124,6 +129,14 @@ export function UnitsManagementView({
       setFormError(
         `O código MCU deve ter entre ${VALIDATION_LIMITS.MCU_MIN} e ${VALIDATION_LIMITS.MCU_MAX} caracteres (apenas letras maiúsculas, números e hífen).`
       );
+      return;
+    }
+
+    if (
+      cleanSto.length > VALIDATION_LIMITS.STO_MAX ||
+      !VALIDATION_LIMITS.STO_REGEX.test(cleanSto)
+    ) {
+      setFormError('Código STO inválido (use letras, números, hífen ou parênteses).');
       return;
     }
 
@@ -159,6 +172,7 @@ export function UnitsManagementView({
     try {
       if (editingUnit) {
         await updateDoc(doc(db, 'unidades', editingUnit.id), {
+          sto: cleanSto,
           nome: cleanNome,
           tipoUnidade,
           gestorNome: cleanGestor,
@@ -171,6 +185,7 @@ export function UnitsManagementView({
         const docId = cleanMcu;
         await setDoc(doc(db, 'unidades', docId), {
           mcu: cleanMcu,
+          sto: cleanSto,
           nome: cleanNome,
           tipoUnidade,
           gestorNome: cleanGestor,
@@ -295,28 +310,48 @@ export function UnitsManagementView({
               </div>
             )}
 
-            <div>
-              <label
-                htmlFor="unit-mcu"
-                className="block text-xs font-semibold text-slate-700 mb-1"
-              >
-                Código MCU da Unidade *
-              </label>
-              <input
-                id="unit-mcu"
-                type="text"
-                value={mcu}
-                onChange={(e) => setMcu(normalizeMcu(e.target.value))}
-                disabled={Boolean(editingUnit)}
-                maxLength={VALIDATION_LIMITS.MCU_MAX}
-                placeholder="Ex: 00123456"
-                required
-                className="w-full px-3 py-2 text-sm font-mono font-semibold bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B] disabled:bg-slate-100 disabled:text-slate-500"
-              />
-              <p className="text-[11px] text-slate-400 mt-1">
-                Identificador único da unidade nos Correios (letras maiúsculas, números ou hífen).
-              </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="unit-mcu"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Código MCU *
+                </label>
+                <input
+                  id="unit-mcu"
+                  type="text"
+                  value={mcu}
+                  onChange={(e) => setMcu(normalizeMcu(e.target.value))}
+                  disabled={Boolean(editingUnit)}
+                  maxLength={VALIDATION_LIMITS.MCU_MAX}
+                  placeholder="Ex: 00437351"
+                  required
+                  className="w-full px-3 py-2 text-sm font-mono font-semibold bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B] disabled:bg-slate-100 disabled:text-slate-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="unit-sto"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Código STO (Opcional)
+                </label>
+                <input
+                  id="unit-sto"
+                  type="text"
+                  value={sto}
+                  onChange={(e) => setSto(normalizeSto(e.target.value))}
+                  maxLength={VALIDATION_LIMITS.STO_MAX}
+                  placeholder="Ex: 00437351 (SPI)"
+                  className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#00416B]"
+                />
+              </div>
             </div>
+            <p className="text-[11px] text-slate-400 -mt-2">
+              Identificador único da unidade nos Correios (letras maiúsculas, números ou hífen).
+            </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-2">
@@ -448,8 +483,11 @@ export function UnitsManagementView({
                           isCurrentUnit ? 'bg-sky-50/50' : 'hover:bg-slate-50/80'
                         }`}
                       >
-                        <td className="py-3 px-4 font-mono font-bold text-[#00416B] whitespace-nowrap">
-                          {u.mcu}
+                        <td className="py-3 px-4 font-mono whitespace-nowrap">
+                          <div className="font-bold text-[#00416B]">{u.mcu}</div>
+                          {u.sto && (
+                            <div className="text-[11px] text-slate-500">STO: {u.sto}</div>
+                          )}
                         </td>
                         <td className="py-3 px-4">
                           <div className="font-semibold text-slate-900 text-sm">

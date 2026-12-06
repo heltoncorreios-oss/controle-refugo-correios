@@ -5,7 +5,7 @@ import {
   UnidadeCorreios,
   VALIDATION_LIMITS,
 } from '../types/refugo';
-import { normalizeMcu } from '../utils/formatters';
+import { normalizeMcu, normalizeSto } from '../utils/formatters';
 
 interface ProfileModalProps {
   open: boolean;
@@ -27,6 +27,7 @@ export function ProfileModal({
   const [displayName, setDisplayName] = useState(operadorConfig.displayName);
   const [matricula, setMatricula] = useState(operadorConfig.matricula ?? '');
   const [unidadeMcu, setUnidadeMcu] = useState(operadorConfig.unidadeMcu ?? '');
+  const [unidadeSto, setUnidadeSto] = useState(operadorConfig.unidadeSto ?? '');
   const [unidadeOperacional, setUnidadeOperacional] = useState(
     operadorConfig.unidadeOperacional
   );
@@ -46,6 +47,7 @@ export function ProfileModal({
     setDisplayName(operadorConfig.displayName);
     setMatricula(operadorConfig.matricula ?? '');
     setUnidadeMcu(operadorConfig.unidadeMcu ?? '');
+    setUnidadeSto(operadorConfig.unidadeSto ?? '');
     setUnidadeOperacional(operadorConfig.unidadeOperacional);
     setIsGestor(Boolean(operadorConfig.isGestor));
     setError(null);
@@ -56,11 +58,13 @@ export function ProfileModal({
   function handleSelectRegisteredUnit(mcuCode: string) {
     if (!mcuCode) {
       setUnidadeMcu('');
+      setUnidadeSto('');
       return;
     }
     const found = unidades.find((u) => u.mcu === mcuCode);
     if (found) {
       setUnidadeMcu(found.mcu);
+      setUnidadeSto(found.sto ?? '');
       setUnidadeOperacional(found.nome);
     }
   }
@@ -103,6 +107,7 @@ export function ProfileModal({
       displayName: cleanName,
       matricula: cleanMatricula,
       unidadeMcu: cleanMcu,
+      unidadeSto: unidadeSto ? normalizeSto(unidadeSto).trim() : '',
       unidadeOperacional: cleanUnidade,
       isGestor,
     });

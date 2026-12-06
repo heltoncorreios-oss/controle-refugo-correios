@@ -43,9 +43,10 @@ service cloud.firestore {
           'mcu', 'nome', 'tipoUnidade', 'gestorNome', 'ativa', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'mcu', 'nome', 'tipoUnidade', 'gestorNome', 'ativa', 'createdAt', 'updatedAt'
+          'mcu', 'sto', 'nome', 'tipoUnidade', 'gestorNome', 'ativa', 'createdAt', 'updatedAt'
         ])
         && isValidMcu(data.mcu)
+        && (!('sto' in data) || (data.sto is string && data.sto.size() <= 32 && data.sto.matches('^[A-Z0-9\\-() ]*$')))
         && data.nome is string && data.nome.size() >= 2 && data.nome.size() <= 80
         && data.tipoUnidade in ['CDD', 'CEE', 'AC', 'CTCE', 'AGF', 'Outro']
         && data.gestorNome is string && data.gestorNome.size() >= 2 && data.gestorNome.size() <= 120
@@ -134,7 +135,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'nome', 'tipoUnidade', 'gestorNome', 'ativa', 'updatedAt'
+          'sto', 'nome', 'tipoUnidade', 'gestorNome', 'ativa', 'updatedAt'
         ]);
       allow delete: if isValidId(unidadeId);
     }

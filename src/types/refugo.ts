@@ -5,12 +5,14 @@ export const VALIDATION_LIMITS = {
   ID_REGEX: /^[a-zA-Z0-9_-]+$/,
   MOTIVO_CODIGO_REGEX: /^[A-Z0-9_]+$/,
   MCU_REGEX: /^[A-Z0-9-]+$/,
+  STO_REGEX: /^[A-Z0-9\-() ]*$/,
   DATE_REGEX: /^\d{4}-\d{2}-\d{2}$/,
   MONTH_REGEX: /^\d{4}-\d{2}$/,
   DISPLAY_NAME_MAX: 120,
   MATRICULA_MAX: 32,
   MCU_MIN: 2,
   MCU_MAX: 20,
+  STO_MAX: 32,
   GESTOR_NOME_MIN: 2,
   GESTOR_NOME_MAX: 120,
   UNIDADE_MIN: 2,
@@ -32,6 +34,7 @@ export type TipoUnidade = (typeof TIPOS_UNIDADE)[number];
 export interface UnidadeCorreios {
   id: string;
   mcu: string;
+  sto?: string;
   nome: string;
   tipoUnidade: TipoUnidade;
   gestorNome: string;
@@ -167,6 +170,7 @@ export interface OperadorConfig {
   displayName: string;
   matricula?: string;
   unidadeMcu?: string;
+  unidadeSto?: string;
   unidadeOperacional: string;
   isGestor: boolean;
 }

@@ -72,6 +72,15 @@ export function normalizeMcu(value: string): string {
     .slice(0, 20);
 }
 
+export function normalizeSto(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9\-() ]/g, '')
+    .slice(0, 32);
+}
+
 export function toSafeIdSegment(value: string): string {
   const cleaned = value
     .normalize('NFD')

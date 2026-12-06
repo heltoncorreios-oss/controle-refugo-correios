@@ -12,6 +12,12 @@
           "pattern": "^[A-Z0-9\\-]+$",
           "description": "Código identificador único da unidade (MCU)."
         },
+        "sto": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-() ]*$",
+          "description": "Código STO opcional da unidade postal (ex: 00437351 (SPI))."
+        },
         "nome": {
           "type": "string",
           "minLength": 2,
